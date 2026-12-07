@@ -105,15 +105,19 @@ if (RUN_STAN) {
                 brms::set_prior("exponential(4)", class = "sd")),
     backend = "cmdstanr",
     chains  = 2, cores = 2, iter = 800, warmup = 400,
+    control = list(adapt_delta = 0.95),
     seed    = 2027, refresh = 0,
-    file    = file.path("fits", "test_walk_rate")
+    file    = file.path("fits", "test_walk_rate"),
+    file_refit = "on_change"
   )
   print(summary(fit))
 
-  # Expected walk rate (talent) and a predictive draw for the observed PA total
-  ep <- brms::posterior_epred(fit, newdata = test, ndraws = 1000,
+  # Expected walk rate (talent) and a predictive draw for the observed PA total.
+  # ndraws cannot exceed the stored posterior draws (2 chains x 400 = 800 here).
+  nd <- min(1000, brms::ndraws(fit))
+  ep <- brms::posterior_epred(fit, newdata = test, ndraws = nd,
                               allow_new_levels = TRUE, sample_new_levels = "gaussian")
-  pp <- brms::posterior_predict(fit, newdata = test, ndraws = 1000,
+  pp <- brms::posterior_predict(fit, newdata = test, ndraws = nd,
                                 allow_new_levels = TRUE, sample_new_levels = "gaussian")
   rate_ep <- sweep(ep, 2, test$n, "/")
   rate_pp <- sweep(pp, 2, test$n, "/")
