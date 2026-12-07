@@ -14,6 +14,7 @@
 #     brms_off        : eb rate as an OFFSET (slope fixed at 1) + age + season
 #                       effect; the model only learns adjustments to eb
 #     brms_off_player : brms_off + player effect
+#     brms_off_bb     : brms_off with a beta-binomial likelihood (wider intervals)
 #   The scores table also reports bias (mean projected - actual), which shows
 #   whether a shift in the league walk rate is hurting a method.
 #
@@ -105,21 +106,29 @@ test <- test %>% mutate(act = ubb / n, proj_last = last_rate, proj_eb = eb_rate)
 
 # ---- 3. Models: small hierarchical binomials in brms -------------------------
 VARIANTS <- list(
-  brms_v1         = ubb | trials(n) ~ z_rate + age_c + I(age_c^2) +
-                      (1 | fg_id) + (1 | season_f),
-  brms_off        = ubb | trials(n) ~ offset(lo_eb) + age_c + I(age_c^2) +
-                      (1 | season_f),
-  brms_off_player = ubb | trials(n) ~ offset(lo_eb) + age_c + I(age_c^2) +
-                      (1 | fg_id) + (1 | season_f)
+  brms_v1         = list(fam = binomial(),
+                         f = ubb | trials(n) ~ z_rate + age_c + I(age_c^2) +
+                               (1 | fg_id) + (1 | season_f)),
+  brms_off        = list(fam = binomial(),
+                         f = ubb | trials(n) ~ offset(lo_eb) + age_c + I(age_c^2) +
+                               (1 | season_f)),
+  brms_off_player = list(fam = binomial(),
+                         f = ubb | trials(n) ~ offset(lo_eb) + age_c + I(age_c^2) +
+                               (1 | fg_id) + (1 | season_f)),
+  # Same as brms_off, but beta-binomial: extra variation beyond binomial luck,
+  # aimed at the too-narrow predictive intervals (coverage was 61-71%).
+  brms_off_bb     = list(fam = brms::beta_binomial(),
+                         f = ubb | trials(n) ~ offset(lo_eb) + age_c + I(age_c^2) +
+                               (1 | season_f))
 )
 
 if (RUN_STAN) {
   for (nm in names(VARIANTS)) {
     message("\n---- Fitting ", nm, " ----")
     fit <- brms::brm(
-      VARIANTS[[nm]],
+      VARIANTS[[nm]]$f,
       data    = train,
-      family  = binomial(),
+      family  = VARIANTS[[nm]]$fam,
       prior   = c(brms::set_prior("normal(0, 1)",   class = "b"),
                   brms::set_prior("exponential(4)", class = "sd")),
       backend = "cmdstanr",

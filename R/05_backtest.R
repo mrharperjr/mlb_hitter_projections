@@ -36,7 +36,7 @@ run_one_origin <- function(dat, origin, first_target = 2016, min_eval_pa = 200,
 
   dir.create(fit_dir, showWarnings = FALSE)
   fit <- do.call(fit_model, c(list(train = tr$data,
-                                   file = file.path(fit_dir, paste0("fit_", origin))),
+                                   file = file.path(fit_dir, paste0("fit_", origin, "_", design_tag()))),
                               fit_args))
 
   actual <- d %>%
@@ -58,7 +58,7 @@ run_one_origin <- function(dat, origin, first_target = 2016, min_eval_pa = 200,
     select(fg_id, marcel_wrc)
 
   proj$summary %>%
-    mutate(origin = origin, target = origin + 1,
+    mutate(origin = origin, target = origin + 1, design = design_tag(),
            PA_act = nd$PA_act, wrc_act = nd$wrc_act, crps = crps) %>%
     left_join(marcel, by = "fg_id")
 }
@@ -68,7 +68,9 @@ run_backtest <- function(dat, origins = 2021:2025, ...) {
 }
 
 score_backtest <- function(res, by_origin = TRUE) {
-  grp <- if (by_origin) res %>% group_by(target) else res
+  # Score each model design separately (design column), by target year if asked
+  keys <- intersect(c("design", if (by_origin) "target"), names(res))
+  grp  <- if (length(keys)) res %>% group_by(across(all_of(keys))) else res
   grp %>%
     summarise(
       n_players    = n(),

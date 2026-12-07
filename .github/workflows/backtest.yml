@@ -1,15 +1,21 @@
 name: Backtest
 
 # Start it from the repository's Actions tab -> "Backtest" -> "Run workflow".
+# The defaults run ONE origin and ONE design with a short chain: a debug run.
+# For the full job use origins [2021, 2022, 2023, 2024, 2025], iter 1500, and
+# optionally two designs to compare, e.g. ["off_nopl", "slope_pl"].
 on:
   workflow_dispatch:
     inputs:
       origins:
         description: "Origin seasons to backtest (JSON list)"
-        default: "[2021, 2022, 2023, 2024, 2025]"
+        default: "[2025]"
+      designs:
+        description: 'Model designs (JSON list): off_nopl, off_pl, slope_nopl, slope_pl'
+        default: '["off_nopl"]'
       iter:
         description: "Iterations per chain (half are warmup)"
-        default: "1500"
+        default: "800"
       last_season:
         description: "Last completed season to pull"
         default: "2026"
@@ -35,7 +41,7 @@ jobs:
           name: data
           path: data/
 
-  # 2) One job per origin, all in parallel. 4 CPUs -> 4 chains x 1 thread.
+  # 2) One job per origin x design, all in parallel. 4 CPUs -> 4 chains x 1 thread.
   fit:
     needs: data
     runs-on: ubuntu-latest
@@ -44,11 +50,16 @@ jobs:
       fail-fast: false
       matrix:
         origin: ${{ fromJSON(inputs.origins) }}
+        design: ${{ fromJSON(inputs.designs) }}
     env:
       BRMS_CHAINS: "4"
       BRMS_THREADS: "1"
       BRMS_ITER: ${{ inputs.iter }}
       LAST_SEASON: ${{ inputs.last_season }}
+      # design string -> switches: "off"/"slope" = offset or free slope,
+      # "_pl" suffix = player effect on ("nopl" = off)
+      USE_OFFSET: ${{ startsWith(matrix.design, 'off') }}
+      PLAYER_RE: ${{ endsWith(matrix.design, '_pl') }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-r-env
@@ -56,14 +67,14 @@ jobs:
         with:
           name: data
           path: data/
-      - name: Fit and score origin ${{ matrix.origin }}
+      - name: Fit and score origin ${{ matrix.origin }} (${{ matrix.design }})
         run: Rscript run_one_origin.R ${{ matrix.origin }}
       - uses: actions/upload-artifact@v4
         with:
-          name: backtest-${{ matrix.origin }}
-          path: output/backtest_${{ matrix.origin }}.csv
+          name: backtest-${{ matrix.origin }}-${{ matrix.design }}
+          path: output/backtest_${{ matrix.origin }}_${{ matrix.design }}.csv
 
-  # 3) Combine whatever origins finished and score them.
+  # 3) Combine whatever finished and score each design separately.
   combine:
     needs: fit
     if: always()

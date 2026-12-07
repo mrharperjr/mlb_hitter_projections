@@ -3,7 +3,8 @@
 #   Rscript run_one_origin.R 2023
 # Settings can be overridden with environment variables:
 #   BRMS_CHAINS (4), BRMS_ITER (1500), BRMS_THREADS (1), LAST_SEASON (2026)
-# Writes output/backtest_<origin>.csv
+#   PLAYER_RE ("false"), USE_OFFSET ("true")  — model design, see R/03_model.R
+# Writes output/backtest_<origin>_<design>.csv
 # =============================================================================
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 1) stop("Usage: Rscript run_one_origin.R <origin season>")
@@ -24,7 +25,7 @@ res <- run_one_origin(
 )
 
 dir.create("output", showWarnings = FALSE)
-write_csv(res, sprintf("output/backtest_%d.csv", origin))
+write_csv(res, sprintf("output/backtest_%d_%s.csv", origin, design_tag()))
 print(score_backtest(res), width = Inf)
 message(sprintf("Origin %d finished in %.1f minutes",
                 origin, as.numeric(difftime(Sys.time(), t0, units = "mins"))))

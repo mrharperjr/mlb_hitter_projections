@@ -4,53 +4,74 @@
 #
 # Seven conditional binomial sub-models, one per step of the PA chain. Each has:
 #   * a smooth aging curve            s(age)
-#   * regressed lagged features       z_*   (its own history + process skills)
-#   * a season effect                 (1 | season_f)   run environment, ball, rules
-#   * a player effect                 (1 | p | fg_id)  persistent residual skill
+#   * a log-PA term                   z_lpa
+#   * its own lagged rate             offset(x_<stat>)   or slope on z_<stat>
+#   * process features                z_*  (swing decisions, contact, damage, ...)
+#   * a season effect                 (1 | season_f)
+#   * optionally a player effect      (1 | p | fg_id)   (correlated across outcomes)
 #
-# The "|p|" ID makes the player effects CORRELATED across the six core
-# outcomes: a 7x7 covariance matrix of latent skills (e.g., a hitter who beats
-# his projected HR rate also tends to beat his K rate in the other direction).
-# Triples get an independent player effect because that sub-model uses
-# subset() (players with no XBH have zero trials).
+# Two design switches (environment variables, so GitHub matrix jobs can set them):
+#   USE_OFFSET = "true" (default): the regressed lagged rate of the outcome enters
+#                as an OFFSET (slope fixed at 1); the model learns adjustments to
+#                it. "false": a free slope on the standardized rate.
+#   PLAYER_RE  = "false" (default): no player effect. The lagged rate already
+#                carries a player's history, and a player effect learns from the
+#                same outcomes a second time (it hurt in test_walk_rate.R).
+#                "true": correlated player effects (7x7 skill covariance).
+# design_tag() names the combination, e.g. "off_nopl", "slope_pl".
 
-make_formula <- function() {
+model_opts <- function() {
+  flag <- function(name, default) tolower(Sys.getenv(name, default)) == "true"
+  list(player_re = flag("PLAYER_RE", "false"),
+       offset    = flag("USE_OFFSET", "true"))
+}
+
+design_tag <- function(opts = model_opts()) {
+  paste0(if (opts$offset) "off" else "slope", "_", if (opts$player_re) "pl" else "nopl")
+}
+
+make_formula <- function(opts = model_opts()) {
   base    <- c("s(age, k = 4)", "z_lpa")
-  re_core <- "(1 | p | fg_id) + (1 | season_f)"
+  re_core <- if (opts$player_re) "(1 | p | fg_id) + (1 | season_f)" else "(1 | season_f)"
+  re_tr   <- if (opts$player_re) "(1 | fg_id) + (1 | season_f)"     else "(1 | season_f)"
+  # Own lagged rate: fixed-slope offset (x_ = logit of the regressed rate) or a slope
+  own <- function(s) if (opts$offset) paste0("offset(x_", s, ")") else paste0("z_", s)
   mk <- function(lhs, x, re = re_core) {
     brms::bf(as.formula(paste(lhs, "~", paste(c(base, x, re), collapse = " + "))))
   }
 
   brms::mvbf(
     # Hit by pitch: mostly a player trait
-    mk("yhbp | trials(n_hbp)", "z_hbp"),
+    mk("yhbp | trials(n_hbp)", own("hbp")),
     # Strikeouts: swing decisions + contact
     mk("yk | trials(n_k)",
-       c("z_k", "z_o_swing", "z_z_swing", "z_o_contact", "z_z_contact")),
+       c(own("k"), "z_o_swing", "z_z_swing", "z_o_contact", "z_z_contact")),
     # Walks: swing decisions + how pitchers attack the hitter (Zone%)
     mk("ybb | trials(n_bb)",
-       c("z_bb", "z_o_swing", "z_z_swing", "z_zone", "z_z_contact")),
+       c(own("bb"), "z_o_swing", "z_z_swing", "z_zone", "z_z_contact")),
     # HR per contact: damage + launch/direction
     mk("yhr | trials(n_hr)",
-       c("z_hr", "z_barrel", "z_hardhit", "z_ev", "z_fb", "z_pull")),
+       c(own("hr"), "z_barrel", "z_hardhit", "z_ev", "z_fb", "z_pull")),
     # Hits on balls in play: contact quality, batted-ball mix, speed, shift ban
     mk("yhit | trials(n_hit)",
-       c("z_hit", "z_hardhit", "z_ld", "z_gb", "z_iffb", "z_sprint",
+       c(own("hit"), "z_hardhit", "z_ld", "z_gb", "z_iffb", "z_sprint",
          "z_pull", "z_pull:post2023", "z_gb:post2023")),
     # Extra-base share of non-HR hits
     mk("yxbh | trials(n_xbh)",
-       c("z_xbh", "z_hardhit", "z_barrel", "z_ld", "z_pull", "z_sprint")),
-    # Triples share of XBH: speed, heavily pooled
+       c(own("xbh"), "z_hardhit", "z_barrel", "z_ld", "z_pull", "z_sprint")),
+    # Triples share of XBH: speed, heavily pooled (independent player effect:
+    # this sub-model uses subset(), so it cannot join the correlated block)
     mk("ytr | trials(n_tr) + subset(sub_tr)",
-       c("z_tr", "z_sprint"), re = "(1 | fg_id) + (1 | season_f)"),
+       c(own("tr"), "z_sprint"), re = re_tr),
     rescor = FALSE
   )
 }
 
 # In multivariate brms models, b / sd / sds priors must be set per response
-# (resp = ...); a prior without resp matches no parameter. The LKJ prior on
-# correlations is global, so it is set once.
-make_priors <- function() {
+# (resp = ...); a prior without resp matches no parameter. The LKJ prior exists
+# only when the correlated player effect does, so it is added conditionally
+# (a prior for a missing parameter makes brms error).
+make_priors <- function(opts = model_opts()) {
   per_resp <- lapply(unname(RESPS), function(r) {
     c(
       brms::set_prior("normal(0, 0.5)", class = "b",   resp = r),  # standardized predictors, logit scale
@@ -58,16 +79,20 @@ make_priors <- function() {
       brms::set_prior("exponential(2)", class = "sds", resp = r)   # aging-curve wiggliness
     )
   })
-  do.call(c, c(per_resp, list(brms::set_prior("lkj(2)", class = "cor"))))
+  pri <- do.call(c, per_resp)
+  if (opts$player_re) pri <- c(pri, brms::set_prior("lkj(2)", class = "cor"))
+  pri
 }
 
 fit_model <- function(train, chains = 4, iter = 1500, warmup = 750,
-                      threads = 2, adapt_delta = 0.9, file = NULL, seed = 2027, ...) {
+                      threads = 2, adapt_delta = 0.9, file = NULL, seed = 2027,
+                      opts = model_opts(), ...) {
+  message("Model design: ", design_tag(opts))
   brms::brm(
-    formula = make_formula(),
+    formula = make_formula(opts),
     data    = train,
     family  = binomial(),
-    prior   = make_priors(),
+    prior   = make_priors(opts),
     backend = "cmdstanr",
     chains  = chains, cores = chains,
     threads = brms::threading(threads),

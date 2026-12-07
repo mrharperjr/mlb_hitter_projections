@@ -4,8 +4,8 @@
 for (f in list.files("R", full.names = TRUE)) source(f)
 library(ggplot2)
 
-files <- list.files("output", pattern = "^backtest_\\d{4}\\.csv$", full.names = TRUE)
-if (length(files) == 0) stop("No output/backtest_<origin>.csv files found")
+files <- list.files("output", pattern = "^backtest_\\d{4}_.+\\.csv$", full.names = TRUE)
+if (length(files) == 0) stop("No output/backtest_<origin>_<design>.csv files found")
 res <- map_dfr(files, read_csv, show_col_types = FALSE)
 message("Combined ", length(files), " origins, ", nrow(res), " player projections")
 
@@ -17,9 +17,11 @@ print(scores_all, width = Inf)
 write_csv(scores_by_year, "output/backtest_scores_by_year.csv")
 write_csv(scores_all, "output/backtest_scores_overall.csv")
 
-cal <- tibble(nominal = c(0.5, 0.8, 0.95),
-              empirical = unlist(scores_all[c("cover50", "cover80", "cover95")]))
-p <- ggplot(cal, aes(nominal, empirical)) +
+cal <- scores_all %>%
+  select(design, cover50, cover80, cover95) %>%
+  pivot_longer(starts_with("cover"), names_to = "nominal", values_to = "empirical") %>%
+  mutate(nominal = as.numeric(sub("cover", "", nominal)) / 100)
+p <- ggplot(cal, aes(nominal, empirical, colour = design)) +
   geom_abline(linetype = 2, colour = "grey50") +
   geom_point(size = 3) + geom_line() +
   coord_equal(xlim = c(0.4, 1), ylim = c(0.4, 1)) +

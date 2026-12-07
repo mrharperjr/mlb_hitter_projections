@@ -122,6 +122,29 @@ test only the R install and FanGraphs pull (a few minutes). The run uploads the
 FanGraphs `data/` files as an artifact, which you can commit to the repo if
 FanGraphs blocks GitHub's servers.
 
+## Model design switches
+
+Two environment variables choose the full model's design (`R/03_model.R`); the
+Backtest workflow sets them from its `designs` input.
+
+| Design | `USE_OFFSET` | `PLAYER_RE` | Meaning |
+|---|---|---|---|
+| `off_nopl` (default) | true | false | lagged rate as an offset, no player effect |
+| `off_pl` | true | true | offset + correlated player effects |
+| `slope_nopl` | false | false | free slope on the lagged rate, no player effect |
+| `slope_pl` | false | true | the original v1 design |
+
+Why: in `test_walk_rate.R` a player effect on top of lagged rates did worse than
+without it (it re-learns the same past outcomes), and the offset design was
+slightly better than the free slope. Predictive intervals from all binomial
+variants were too narrow (63-71% coverage for a nominal 80%); the test now also
+tries a beta-binomial likelihood. Port it to the full model only if it fixes
+coverage there.
+
+**Recommended order:** run the Backtest workflow with its defaults (one origin,
+one design, 800 iterations) to debug, then the full origin list, ideally with two
+designs (for example `["off_nopl", "slope_pl"]`) to compare them.
+
 ## Practical notes
 * **Untested run:** this code was written without access to an R session.
   Expect a few first-run fixes, mostly FanGraphs column names (`pick_col()` will
