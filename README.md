@@ -112,6 +112,16 @@ when you're done.
 
 **Locally**, a single origin runs with `Rscript run_one_origin.R 2025`.
 
+## Quick test case (debug GitHub first)
+
+`test_walk_rate.R` projects 2026 walk rate from 2021–2025 data and compares last
+year's rate, a regressed weighted average, and a small brms model. Run it
+locally with `Rscript test_walk_rate.R` (set `RUN_STAN=false` to skip brms), or
+on GitHub via **Actions → Test walk rate → Run workflow**. Untick `run_stan` to
+test only the R install and FanGraphs pull (a few minutes). The run uploads the
+FanGraphs `data/` files as an artifact, which you can commit to the repo if
+FanGraphs blocks GitHub's servers.
+
 ## Practical notes
 * **Untested run:** this code was written without access to an R session.
   Expect a few first-run fixes, mostly FanGraphs column names (`pick_col()` will
