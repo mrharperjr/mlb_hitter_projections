@@ -14,7 +14,7 @@ print(priors, n = Inf)                     # learned league means and shrinkage 
 tr  <- make_training(d, ORIGIN, priors)
 dir.create("fits", showWarnings = FALSE)
 fit <- fit_model(tr$data, chains = 4, iter = 2000, warmup = 1000,
-                 file = file.path("fits", paste0("fit_", ORIGIN)))
+                 file = file.path("fits", paste0("fit_", ORIGIN, "_", design_tag())))
 
 # ---- Diagnostics ----------------------------------------------------------
 print(summary(fit))

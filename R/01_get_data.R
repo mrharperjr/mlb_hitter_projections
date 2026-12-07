@@ -56,7 +56,10 @@ load_all_data <- function(seasons = 2015:2026, cache_dir = "data", refresh = FAL
   dir.create(cache_dir, showWarnings = FALSE, recursive = TRUE)
   cached <- function(path, f) {
     if (!refresh && file.exists(path)) return(readRDS(path))
-    x <- f(); saveRDS(x, path); x
+    x <- f()
+    # Never cache an empty result (a failed pull), or later runs would reuse it
+    if (!(is.data.frame(x) && nrow(x) == 0)) saveRDS(x, path)
+    x
   }
 
   message("Pulling FanGraphs leaderboards...")
@@ -99,6 +102,17 @@ load_all_data <- function(seasons = 2015:2026, cache_dir = "data", refresh = FAL
   message("Implied park factor by season (PA >= 200):")
   print(d %>% filter(PA >= 200) %>% group_by(season) %>%
           summarise(mean_pf = mean(pf), sd_pf = sd(pf), n = n(), .groups = "drop"))
+
+  # Sanity check: a feature with no data silently contributes nothing
+  cov <- map_dbl(ALL_STATS, ~ mean(d[[paste0(.x, "_den")]][d$PA >= 100] > 0))
+  names(cov) <- ALL_STATS
+  message("Share of hitters (PA >= 100) with data, by feature:")
+  print(round(cov, 2))
+  low <- names(cov)[cov < 0.5]
+  if (length(low)) {
+    warning("Features mostly missing (they will contribute nothing): ",
+            paste(low, collapse = ", "), call. = FALSE)
+  }
 
   list(d = d, consts = consts)
 }

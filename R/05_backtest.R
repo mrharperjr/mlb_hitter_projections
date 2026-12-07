@@ -40,7 +40,7 @@ run_one_origin <- function(dat, origin, first_target = 2016, min_eval_pa = 200,
                               fit_args))
 
   actual <- d %>%
-    filter(season == origin + 1, PA >= min_eval_pa) %>%
+    filter(season == origin + 1, PA >= min_eval_pa, !is.na(wRC_plus)) %>%
     select(fg_id, PA_act = PA, n_act = n, wrc_act = wRC_plus, pf_act = pf)
 
   nd <- make_newdata(d, origin, priors, tr$scaler) %>%

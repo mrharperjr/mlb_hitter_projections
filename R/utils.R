@@ -141,6 +141,9 @@ derive_counts <- function(d) {
 add_stat_columns <- function(d) {
   d <- d %>%
     mutate(
+      # If FanGraphs gave no Pitches column, approximate it (~3.9 pitches per PA)
+      # so pitch-level features are not silently dropped.
+      pitches = if_else(is.na(pitches), PA * 3.9, pitches),
       pz_out  = pitches * (1 - zone),
       pz_in   = pitches * zone,
       bbe_den = coalesce(bbe, bip_ct),
