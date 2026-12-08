@@ -3,7 +3,7 @@ name: Backtest
 # Start it from the repository's Actions tab -> "Backtest" -> "Run workflow".
 # The defaults run ONE origin and ONE design with a short chain: a debug run.
 # For the full job use origins [2021, 2022, 2023, 2024, 2025], iter 1500, and
-# optionally two designs to compare, e.g. ["off_nopl", "slope_pl"].
+# optionally several designs to compare, e.g. ["off_nopl_bb", "off_nopl"].
 on:
   workflow_dispatch:
     inputs:
@@ -11,8 +11,8 @@ on:
         description: "Origin seasons to backtest (JSON list)"
         default: "[2025]"
       designs:
-        description: 'Model designs (JSON list): off_nopl, off_pl, slope_nopl, slope_pl'
-        default: '["off_nopl"]'
+        description: 'Model designs (JSON list). Name = off|slope + _pl|_nopl + optional _bb, e.g. off_nopl_bb, off_nopl, slope_pl'
+        default: '["off_nopl_bb"]'
       iter:
         description: "Iterations per chain (half are warmup)"
         default: "800"
@@ -56,10 +56,13 @@ jobs:
       BRMS_THREADS: "1"
       BRMS_ITER: ${{ inputs.iter }}
       LAST_SEASON: ${{ inputs.last_season }}
-      # design string -> switches: "off"/"slope" = offset or free slope,
-      # "_pl" suffix = player effect on ("nopl" = off)
+      # design name -> switches:
+      #   "off..." = offset on the lagged rate ("slope..." = free slope)
+      #   contains "_pl" = player effect on ("_nopl" = off)
+      #   ends with "_bb" = beta-binomial likelihood (otherwise binomial)
       USE_OFFSET: ${{ startsWith(matrix.design, 'off') }}
-      PLAYER_RE: ${{ endsWith(matrix.design, '_pl') }}
+      PLAYER_RE: ${{ contains(matrix.design, '_pl') }}
+      BETA_BINOMIAL: ${{ endsWith(matrix.design, '_bb') }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-r-env

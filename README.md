@@ -134,12 +134,27 @@ Backtest workflow sets them from its `designs` input.
 | `slope_nopl` | false | false | free slope on the lagged rate, no player effect |
 | `slope_pl` | false | true | the original v1 design |
 
+Append **`_bb`** to any name (for example `off_nopl_bb`, the workflow default) for a
+**beta-binomial** likelihood (`BETA_BINOMIAL=true`). It adds a precision parameter
+`phi` per outcome, i.e. player-season variation beyond binomial luck. Predictive
+seasons are simulated by drawing each conditional probability from
+`Beta(mu*phi, (1-mu)*phi)` and then binomial luck. In the first full backtest the
+plain-binomial design covered only 68% of actual wRC+ values with its nominal 80%
+intervals (and its talent interval was about 3 wRC+ points wide), so `_bb` is the
+default. Check the `phi_*` rows in the fit summary: very large values mean little
+extra variation, very small ones mean the prior is doing the work.
+
+**Component outputs.** Each backtest also scores projections of K%, BB%, HR per 600
+and BABIP against actual 2nd-season values and against a regressed 3-season
+average baseline (`output/component_scores_*.csv`: RMSE, bias, correlation, and
+50/80/95% predictive interval coverage).
+
 Why: in `test_walk_rate.R` a player effect on top of lagged rates did worse than
 without it (it re-learns the same past outcomes), and the offset design was
 slightly better than the free slope. Predictive intervals from all binomial
 variants were too narrow (63-71% coverage for a nominal 80%); the test now also
-tries a beta-binomial likelihood. Port it to the full model only if it fixes
-coverage there.
+tries a beta-binomial likelihood (which fixed coverage there; it is now available
+in the full model as the `_bb` suffix).
 
 **Recommended order:** run the Backtest workflow with its defaults (one origin,
 one design, 800 iterations) to debug, then the full origin list, ideally with two

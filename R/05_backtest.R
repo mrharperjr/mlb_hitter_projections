@@ -41,7 +41,10 @@ run_one_origin <- function(dat, origin, first_target = 2016, min_eval_pa = 200,
 
   actual <- d %>%
     filter(season == origin + 1, PA >= min_eval_pa, !is.na(wRC_plus)) %>%
-    select(fg_id, PA_act = PA, n_act = n, wrc_act = wRC_plus, pf_act = pf)
+    transmute(fg_id, PA_act = PA, n_act = n, wrc_act = wRC_plus, pf_act = pf,
+              # actual components, on the same denominators as the projections
+              k_act = SO / n, bb_act = ubb / n, hr600_act = 600 * HR / n,
+              babip_act = yhit / n_hit)
 
   nd <- make_newdata(d, origin, priors, tr$scaler) %>%
     inner_join(actual, by = "fg_id")
@@ -57,10 +60,22 @@ run_one_origin <- function(dat, origin, first_target = 2016, min_eval_pa = 200,
     mutate(marcel_wrc = wrc_plus_from_woba(marcel_woba, pf_act, g)) %>%
     select(fg_id, marcel_wrc)
 
+  # Component baselines: regressed 3-season weighted rates from the same lagged
+  # features, converted to the unconditional per-n scale used by the projections
+  base <- nd %>%
+    transmute(fg_id,
+              base_k     = (1 - r_hbp) * r_k,
+              base_bb    = (1 - r_hbp) * (1 - r_k) * r_bb,
+              base_hr600 = 600 * (1 - r_hbp) * (1 - r_k) * (1 - r_bb) * r_hr,
+              base_babip = r_hit)
+
   proj$summary %>%
     mutate(origin = origin, target = origin + 1, design = design_tag(),
-           PA_act = nd$PA_act, wrc_act = nd$wrc_act, crps = crps) %>%
-    left_join(marcel, by = "fg_id")
+           PA_act = nd$PA_act, wrc_act = nd$wrc_act, crps = crps,
+           k_act = nd$k_act, bb_act = nd$bb_act,
+           hr600_act = nd$hr600_act, babip_act = nd$babip_act) %>%
+    left_join(marcel, by = "fg_id") %>%
+    left_join(base, by = "fg_id")
 }
 
 run_backtest <- function(dat, origins = 2021:2025, ...) {

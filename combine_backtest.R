@@ -17,6 +17,13 @@ print(scores_all, width = Inf)
 write_csv(scores_by_year, "output/backtest_scores_by_year.csv")
 write_csv(scores_all, "output/backtest_scores_overall.csv")
 
+# Component models: K%, BB%, HR per 600, BABIP (model vs. regressed-average baseline)
+comp_by_year <- score_components(res, by_origin = TRUE)
+comp_all     <- score_components(res, by_origin = FALSE)
+print(comp_all, width = Inf, n = Inf)
+write_csv(comp_by_year, "output/component_scores_by_year.csv")
+write_csv(comp_all, "output/component_scores_overall.csv")
+
 cal <- scores_all %>%
   select(design, cover50, cover80, cover95) %>%
   pivot_longer(starts_with("cover"), names_to = "nominal", values_to = "empirical") %>%

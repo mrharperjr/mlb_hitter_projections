@@ -25,6 +25,11 @@ print(scores_all, width = Inf)
 write_csv(scores_by_year, "output/backtest_scores_by_year.csv")
 write_csv(scores_all, "output/backtest_scores_overall.csv")
 
+comp_all <- score_components(res, by_origin = FALSE)
+print(comp_all, width = Inf, n = Inf)
+write_csv(score_components(res, by_origin = TRUE), "output/component_scores_by_year.csv")
+write_csv(comp_all, "output/component_scores_overall.csv")
+
 # Calibration plot: nominal vs empirical coverage
 library(ggplot2)
 cal <- tibble(nominal = c(0.5, 0.8, 0.95),
