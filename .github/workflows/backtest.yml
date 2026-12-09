@@ -75,7 +75,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: backtest-${{ matrix.origin }}-${{ matrix.design }}
-          path: output/backtest_${{ matrix.origin }}_${{ matrix.design }}.csv
+          # backtest_*, age_curve_*, phi_*, fit_diag_* for this origin and design
+          path: output/*_${{ matrix.origin }}_${{ matrix.design }}.csv
 
   # 3) Combine whatever finished and score each design separately.
   combine:

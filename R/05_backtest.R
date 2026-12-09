@@ -39,6 +39,8 @@ run_one_origin <- function(dat, origin, first_target = 2016, min_eval_pa = 200,
                                    file = file.path(fit_dir, paste0("fit_", origin, "_", design_tag()))),
                               fit_args))
 
+  export_fit_diagnostics(fit, origin)   # aging curves, phi, divergences -> output/
+
   actual <- d %>%
     filter(season == origin + 1, PA >= min_eval_pa, !is.na(wRC_plus)) %>%
     transmute(fg_id, PA_act = PA, n_act = n, wrc_act = wRC_plus, pf_act = pf,

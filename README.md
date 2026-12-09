@@ -144,6 +144,11 @@ intervals (and its talent interval was about 3 wRC+ points wide), so `_bb` is th
 default. Check the `phi_*` rows in the fit summary: very large values mean little
 extra variation, very small ones mean the prior is doing the work.
 
+**Fit diagnostics.** Each job also writes `age_curve_*.csv` (smooth aging effect
+per outcome), `phi_*.csv` (beta-binomial precision) and `fit_diag_*.csv`
+(divergences, max R-hat) next to its backtest file, since fitted models do not
+leave the runner.
+
 **Component outputs.** Each backtest also scores projections of K%, BB%, HR per 600
 and BABIP against actual 2nd-season values and against a regressed 3-season
 average baseline (`output/component_scores_*.csv`: RMSE, bias, correlation, and
