@@ -8,6 +8,7 @@
 #   age_curve_<origin>_<design>.csv   smooth aging effect per outcome (logit scale,
 #                                     centred; 80% band). Compare shapes, not levels.
 #   phi_<origin>_<design>.csv         posterior summary of the beta-binomial phi
+#   fixef_<origin>_<design>.csv       fixed effects (lagged-rate slopes, features)
 #   fit_diag_<origin>_<design>.csv    divergences, transitions, max R-hat
 
 export_fit_diagnostics <- function(fit, origin, out_dir = "output") {
@@ -38,7 +39,16 @@ export_fit_diagnostics <- function(fit, origin, out_dir = "output") {
     }
   }, error = function(e) message("phi export skipped: ", conditionMessage(e)))
 
-  # 3. Sampler health
+  # 3. Fixed effects: the learned slope on each lagged rate (<1 = extra regression),
+  #    process-feature coefficients, intercepts. Needed to read the ablation results.
+  tryCatch({
+    fx <- as.data.frame(brms::fixef(fit))
+    fx <- cbind(parameter = rownames(fx), fx)
+    rownames(fx) <- NULL
+    readr::write_csv(fx, path("fixef"))
+  }, error = function(e) message("Fixed-effect export skipped: ", conditionMessage(e)))
+
+  # 4. Sampler health
   tryCatch({
     np  <- brms::nuts_params(fit)
     div <- np$Value[np$Parameter == "divergent__"]

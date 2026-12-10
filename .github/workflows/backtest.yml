@@ -1,9 +1,13 @@
 name: Backtest
 
 # Start it from the repository's Actions tab -> "Backtest" -> "Run workflow".
-# The defaults run ONE origin and ONE design with a short chain: a debug run.
-# For the full job use origins [2021, 2022, 2023, 2024, 2025], iter 1500, and
-# optionally several designs to compare, e.g. ["off_nopl_bb", "off_nopl"].
+# Defaults: ONE origin, the winning design, all features, 800 iterations = a debug run.
+#
+# Full backtest:   origins [2021, 2022, 2023, 2024, 2025], iter 1500.
+# Feature ablation (does each pillar add anything beyond the lagged rate?):
+#   features ["lag","decisions","contact","damage","speed","all"]     add one group
+#   features ["-decisions","-contact","-damage","-speed","all"]       drop one group
+#   (30 jobs for 5 origins; free accounts run 20 at a time, the rest queue)
 on:
   workflow_dispatch:
     inputs:
@@ -11,8 +15,11 @@ on:
         description: "Origin seasons to backtest (JSON list)"
         default: "[2025]"
       designs:
-        description: 'Model designs (JSON list). Name = off|slope + _pl|_nopl + optional _bb, e.g. off_nopl_bb, off_nopl, slope_pl'
-        default: '["off_nopl_bb"]'
+        description: 'Model designs (JSON list). Name = off|slope + _pl|_nopl + optional _bb, e.g. slope_nopl_bb (winner), off_nopl_bb'
+        default: '["slope_nopl_bb"]'
+      features:
+        description: 'Process-feature sets (JSON list): all, lag, decisions, contact, damage, speed, combos with + (decisions+contact), or - to drop (-damage)'
+        default: '["all"]'
       iter:
         description: "Iterations per chain (half are warmup)"
         default: "800"
@@ -41,7 +48,8 @@ jobs:
           name: data
           path: data/
 
-  # 2) One job per origin x design, all in parallel. 4 CPUs -> 4 chains x 1 thread.
+  # 2) One job per origin x design x feature set, all in parallel.
+  #    4 CPUs -> 4 chains x 1 thread.
   fit:
     needs: data
     runs-on: ubuntu-latest
@@ -51,6 +59,7 @@ jobs:
       matrix:
         origin: ${{ fromJSON(inputs.origins) }}
         design: ${{ fromJSON(inputs.designs) }}
+        features: ${{ fromJSON(inputs.features) }}
     env:
       BRMS_CHAINS: "4"
       BRMS_THREADS: "1"
@@ -63,6 +72,7 @@ jobs:
       USE_OFFSET: ${{ startsWith(matrix.design, 'off') }}
       PLAYER_RE: ${{ contains(matrix.design, '_pl') }}
       BETA_BINOMIAL: ${{ endsWith(matrix.design, '_bb') }}
+      FEATURES: ${{ matrix.features }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-r-env
@@ -70,15 +80,16 @@ jobs:
         with:
           name: data
           path: data/
-      - name: Fit and score origin ${{ matrix.origin }} (${{ matrix.design }})
+      - name: Fit and score origin ${{ matrix.origin }} (${{ matrix.design }}, features ${{ matrix.features }})
         run: Rscript run_one_origin.R ${{ matrix.origin }}
       - uses: actions/upload-artifact@v4
         with:
-          name: backtest-${{ matrix.origin }}-${{ matrix.design }}
-          # backtest_*, age_curve_*, phi_*, fit_diag_* for this origin and design
-          path: output/*_${{ matrix.origin }}_${{ matrix.design }}.csv
+          name: backtest-${{ matrix.origin }}-${{ matrix.design }}-${{ matrix.features }}
+          # Each job has its own runner, so output/ holds only this job's files:
+          # backtest_*, age_curve_*, phi_*, fixef_*, fit_diag_*
+          path: output/*.csv
 
-  # 3) Combine whatever finished and score each design separately.
+  # 3) Combine whatever finished and score each design / feature set separately.
   combine:
     needs: fit
     if: always()

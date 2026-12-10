@@ -1,0 +1,26 @@
+name: Project next season
+
+# Fits the default model on all data through the last completed season and writes
+# next-season projections. Actions tab -> "Project next season" -> "Run workflow".
+# Download the artifact, then commit snapshots/ to the repo: a dated, prospective
+# record to score against ZiPS/Steamer after the season (see data/projections/README.md).
+on:
+  workflow_dispatch:
+
+jobs:
+  project:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      BRMS_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-r-env
+      - name: Fit and project
+        run: Rscript run_projection.R
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projections
+          path: |
+            output/
+            snapshots/

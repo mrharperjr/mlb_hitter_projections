@@ -14,6 +14,7 @@ print(priors, n = Inf)                     # learned league means and shrinkage 
 tr  <- make_training(d, ORIGIN, priors)
 dir.create("fits", showWarnings = FALSE)
 fit <- fit_model(tr$data, chains = 4, iter = 2000, warmup = 1000,
+                 threads = as.integer(Sys.getenv("BRMS_THREADS", "2")),
                  file = file.path("fits", paste0("fit_", ORIGIN, "_", design_tag())))
 
 # ---- Diagnostics ----------------------------------------------------------
@@ -41,6 +42,12 @@ out <- proj$summary %>%
 
 dir.create("output", showWarnings = FALSE)
 write_csv(out, sprintf("output/projections_%d.csv", ORIGIN + 1))
+
+# Dated snapshot to commit: a prospective record made before the season is played
+dir.create("snapshots", showWarnings = FALSE)
+write_csv(out %>% mutate(design = design_tag(), through_season = ORIGIN,
+                         made_on = as.character(Sys.Date())),
+          sprintf("snapshots/projections_%d_%s.csv", ORIGIN + 1, design_tag()))
 print(head(out %>% select(name, age, wrc_med, wrc_lo80, wrc_hi80,
                           pred_lo80, pred_hi80, k_pct, bb_pct, hr_per600), 30))
 

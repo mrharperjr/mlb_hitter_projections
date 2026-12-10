@@ -3,7 +3,8 @@
 #   Rscript run_one_origin.R 2023
 # Settings can be overridden with environment variables:
 #   BRMS_CHAINS (4), BRMS_ITER (1500), BRMS_THREADS (1), LAST_SEASON (2026)
-#   PLAYER_RE ("false"), USE_OFFSET ("true"), BETA_BINOMIAL ("true")
+#   PLAYER_RE ("false"), USE_OFFSET ("false"), BETA_BINOMIAL ("true"),
+#   FEATURES ("all"; or lag, decisions, contact, damage, speed, a+b, -a)
 #                                              — model design, see R/03_model.R
 # Writes output/backtest_<origin>_<design>.csv
 # =============================================================================

@@ -122,48 +122,79 @@ test only the R install and FanGraphs pull (a few minutes). The run uploads the
 FanGraphs `data/` files as an artifact, which you can commit to the repo if
 FanGraphs blocks GitHub's servers.
 
-## Model design switches
+## Model design (results of the 5-origin backtest)
 
-Two environment variables choose the full model's design (`R/03_model.R`); the
-Backtest workflow sets them from its `designs` input.
+The full model is chosen by environment variables (`R/03_model.R`); the Backtest
+workflow sets them from its `designs` and `features` inputs. The **defaults are the
+winning design, `slope_nopl_bb`**.
 
-| Design | `USE_OFFSET` | `PLAYER_RE` | Meaning |
-|---|---|---|---|
-| `off_nopl` (default) | true | false | lagged rate as an offset, no player effect |
-| `off_pl` | true | true | offset + correlated player effects |
-| `slope_nopl` | false | false | free slope on the lagged rate, no player effect |
-| `slope_pl` | false | true | the original v1 design |
+| Switch | Default | Meaning |
+|---|---|---|
+| `USE_OFFSET` | false | free slope on each outcome's own lagged rate (the model learns extra regression). `true` = offset with slope fixed at 1 |
+| `PLAYER_RE` | false | no player effect. `true` = correlated player effects |
+| `BETA_BINOMIAL` | true | extra player-season variation beyond binomial luck (precision `phi` per outcome) |
+| `FEATURES` | all | process-feature groups; see the ablation below |
 
-Append **`_bb`** to any name (for example `off_nopl_bb`, the workflow default) for a
-**beta-binomial** likelihood (`BETA_BINOMIAL=true`). It adds a precision parameter
-`phi` per outcome, i.e. player-season variation beyond binomial luck. Predictive
-seasons are simulated by drawing each conditional probability from
-`Beta(mu*phi, (1-mu)*phi)` and then binomial luck. In the first full backtest the
-plain-binomial design covered only 68% of actual wRC+ values with its nominal 80%
-intervals (and its talent interval was about 3 wRC+ points wide), so `_bb` is the
-default. Check the `phi_*` rows in the fit summary: very large values mean little
-extra variation, very small ones mean the prior is doing the work.
+Design names combine them: `slope_nopl_bb` (default), `off_nopl_bb`, `off_pl_bb`, ...
 
-**Fit diagnostics.** Each job also writes `age_curve_*.csv` (smooth aging effect
-per outcome), `phi_*.csv` (beta-binomial precision) and `fit_diag_*.csv`
-(divergences, max R-hat) next to its backtest file, since fitted models do not
-leave the runner.
+What the backtest (origins 2021-2025, 1,661 hitter-seasons) showed:
+
+* **Free slope wins.** RMSE 20.6 vs. 21.5 for Marcel, better in all five years; the
+  offset designs only tied Marcel. The learned slope supplies the extra regression
+  toward the mean that a fixed offset cannot.
+* **The player effect adds nothing** and converged worse (R-hat up to 1.07).
+* **Beta-binomial fixes calibration.** Binomial intervals covered about 68% of actual
+  wRC+ values for a nominal 80%; with `_bb` coverage is near nominal in every year
+  except 2023 (see the shift-ban note below).
+* **Shift-ban terms.** The hit model has `z_pull:post2023` and `z_gb:post2023`. In the
+  2022-origin fit no training row is post-2023, so those terms were unidentified and
+  inflated the 2023 intervals. They are now included only when the training data
+  contain post-2023 rows.
+* **No age-specific survivor bias** was visible in the pooled results (33+ hitters were
+  over-projected by about 1 wRC+ point, within noise), so no correction was added.
+
+**Fit diagnostics.** Each job also writes `age_curve_*.csv` (smooth aging effect per
+outcome), `phi_*.csv`, `fixef_*.csv` (fixed effects, including the learned slope on
+each lagged rate) and `fit_diag_*.csv` (divergences, max R-hat) next to its backtest
+file, since fitted models do not leave the runner.
 
 **Component outputs.** Each backtest also scores projections of K%, BB%, HR per 600
-and BABIP against actual 2nd-season values and against a regressed 3-season
-average baseline (`output/component_scores_*.csv`: RMSE, bias, correlation, and
-50/80/95% predictive interval coverage).
+and BABIP against the actual values and against a regressed 3-season average baseline
+(`output/component_scores_*.csv`: RMSE, bias, correlation, 50/80/95% interval coverage).
 
-Why: in `test_walk_rate.R` a player effect on top of lagged rates did worse than
-without it (it re-learns the same past outcomes), and the offset design was
-slightly better than the free slope. Predictive intervals from all binomial
-variants were too narrow (63-71% coverage for a nominal 80%); the test now also
-tries a beta-binomial likelihood (which fixed coverage there; it is now available
-in the full model as the `_bb` suffix).
+### Feature ablation (do the three pillars earn their place?)
 
-**Recommended order:** run the Backtest workflow with its defaults (one origin,
-one design, 800 iterations) to debug, then the full origin list, ideally with two
-designs (for example `["off_nopl", "slope_pl"]`) to compare them.
+`FEATURES` removes process-feature groups while keeping each outcome's own lagged rate,
+age, season effect and playing-time term:
+
+| Group | Features |
+|---|---|
+| `decisions` | O-Swing%, Z-Swing%, Zone% |
+| `contact` | O-Contact%, Z-Contact% |
+| `damage` | Barrel%, HardHit%, EV, FB%, Pull%, LD%, GB%, IFFB% (and the shift-ban terms) |
+| `speed` | sprint speed |
+
+Specs: `all`, `lag` (no process features), one group, groups joined with `+`
+(`decisions+contact`), or a leading `-` to drop groups (`-damage`). Run the Backtest
+workflow with `features` set to `["lag","decisions","contact","damage","speed","all"]`
+(adding one group at a time) and/or `["-decisions","-contact","-damage","-speed","all"]`
+(dropping one at a time). Compare the per-design rows in `backtest_scores_overall.csv`
+and `component_scores_overall.csv`; the `lag` row is the floor.
+
+## Comparing with ZiPS and Steamer
+
+`compare_projections.R` scores our backtest projections against FanGraphs preseason
+projections on the same hitters and seasons (our model only sees data through the
+season before the target; the external files are the preseason projections for that
+season). Put exported CSVs in `data/projections/` (see its README), then run
+`Rscript compare_projections.R`. FanGraphs' historical preseason projections are
+members-only, so the files are exported by hand. Output: per-year and pooled
+RMSE/MAE/bias/correlation and a player-clustered bootstrap of the paired difference
+(`output/projection_comparison_*.csv`).
+
+**Prospective test.** Run the **Project next season** workflow (or `run_projection.R`),
+commit `snapshots/projections_2027_*.csv`, and export the public 2027 Steamer and ZiPS
+files now. After the 2027 season, score all three with the same script.
 
 ## Practical notes
 * **Untested run:** this code was written without access to an R session.
