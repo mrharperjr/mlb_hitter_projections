@@ -36,7 +36,7 @@ run_one_origin <- function(dat, origin, first_target = 2016, min_eval_pa = 200,
 
   dir.create(fit_dir, showWarnings = FALSE)
   fit <- do.call(fit_model, c(list(train = tr$data,
-                                   file = file.path(fit_dir, paste0("fit_", origin, "_", design_tag()))),
+                                   file = file.path(fit_dir, paste0("fit_", origin, "_", fit_tag()))),
                               fit_args))
 
   export_fit_diagnostics(fit, origin)   # aging curves, phi, divergences -> output/
@@ -95,6 +95,11 @@ score_backtest <- function(res, by_origin = TRUE) {
       rmse_marcel  = sqrt(weighted.mean((marcel_wrc - wrc_act)^2, PA_act)),
       mae_model    = weighted.mean(abs(wrc_med - wrc_act), PA_act),
       mae_marcel   = weighted.mean(abs(marcel_wrc - wrc_act), PA_act),
+      bias_model   = weighted.mean(wrc_med - wrc_act, PA_act),
+      bias_marcel  = weighted.mean(marcel_wrc - wrc_act, PA_act),
+      # slope of actual on projected: 1 = right spread, < 1 = projections too spread out
+      slope_model  = cov(wrc_med, wrc_act) / var(wrc_med),
+      slope_marcel = cov(marcel_wrc, wrc_act) / var(marcel_wrc),
       cor_model    = cor(wrc_med, wrc_act),
       cor_marcel   = cor(marcel_wrc, wrc_act),
       cover50      = mean(wrc_act >= pred_lo50 & wrc_act <= pred_hi50),

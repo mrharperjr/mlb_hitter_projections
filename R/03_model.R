@@ -43,7 +43,18 @@ model_opts <- function() {
   list(player_re = flag("PLAYER_RE", "false"),
        offset    = flag("USE_OFFSET", "false"),
        bb        = flag("BETA_BINOMIAL", "true"),
-       features  = tolower(trimws(Sys.getenv("FEATURES", "all"))))
+       features  = tolower(trimws(Sys.getenv("FEATURES", "all"))),
+       # How the projection treats the league-wide season effect (projection-time
+       # only; it does not change the fit):
+       #   latest = carry the most recent season's effect forward (random walk)
+       #   new    = a fresh draw from the estimated season distribution (mean 0)
+       #   blend  = logit-scale mix: SEASON_W * latest + (1 - SEASON_W) * new
+       # sd of the normal prior on the process-feature coefficients (logit scale,
+       # standardized predictors). 0.5 = the original weak prior; smaller values
+       # shrink the process features harder (less spread in projections).
+       feature_sd = as.numeric(Sys.getenv("FEATURE_PRIOR_SD", "0.5")),
+       season_effect = tolower(trimws(Sys.getenv("SEASON_EFFECT", "latest"))),
+       season_w      = as.numeric(Sys.getenv("SEASON_W", "0.5")))
 }
 
 # Feature spec -> names of the selected feature groups
@@ -69,11 +80,23 @@ feature_tag <- function(spec) {
   gsub("[+]", "-", sub("^-", "no-", spec))
 }
 
-design_tag <- function(opts = model_opts()) {
+# Identifies the FIT (what the cached fit file depends on)
+fit_tag <- function(opts = model_opts()) {
   paste0(if (opts$offset) "off" else "slope", "_",
          if (opts$player_re) "pl" else "nopl",
          if (opts$bb) "_bb" else "",
-         if (!opts$features %in% c("", "all")) paste0("_", feature_tag(opts$features)) else "")
+         if (!opts$features %in% c("", "all")) paste0("_", feature_tag(opts$features)) else "",
+         if (!isTRUE(all.equal(opts$feature_sd, 0.5))) paste0("_fp", round(100 * opts$feature_sd)) else "")
+}
+
+# Identifies the projection design (fit + projection-time choices)
+design_tag <- function(opts = model_opts()) {
+  paste0(fit_tag(opts),
+         switch(opts$season_effect,
+                latest = "",
+                new    = "_senew",
+                blend  = paste0("_seb", round(100 * opts$season_w)),
+                stop("SEASON_EFFECT must be latest, new or blend", call. = FALSE)))
 }
 
 # post_terms = FALSE drops the shift-ban interactions (z_pull:post2023, z_gb:post2023).
@@ -132,7 +155,7 @@ make_formula <- function(opts = model_opts(), post_terms = TRUE) {
 # phi prior: gamma(2, 0.002) has mean 1000 and mode 500. The fitted phi values
 # (about 90 for triples up to ~1,000 for BABIP) are data-driven: posterior sds
 # are well below the prior sd of ~707.
-make_priors <- function(opts = model_opts()) {
+make_priors <- function(opts = model_opts(), train = NULL, post_terms = TRUE) {
   per_resp <- lapply(unname(RESPS), function(r) {
     pri <- c(
       brms::set_prior("normal(0, 0.5)", class = "b",   resp = r),  # standardized predictors, logit scale
@@ -144,6 +167,24 @@ make_priors <- function(opts = model_opts()) {
   })
   pri <- do.call(c, per_resp)
   if (opts$player_re) pri <- c(pri, brms::set_prior("lkj(2)", class = "cor"))
+
+  # Tighter prior on the process-feature coefficients only (not the own-rate slope,
+  # the age curve or z_lpa). Uses get_prior() to find the coefficients that really
+  # exist in each response's formula, including the post2023 interactions.
+  if (!isTRUE(all.equal(opts$feature_sd, 0.5)) && !is.null(train)) {
+    feat <- unlist(FEATURE_GROUPS[selected_groups(opts$features)])
+    gp <- brms::get_prior(make_formula(opts, post_terms), data = train,
+                          family = if (opts$bb) brms::beta_binomial() else binomial())
+    gp <- gp[gp$class == "b" & nzchar(gp$coef) & nzchar(gp$resp), , drop = FALSE]
+    gp <- gp[sub(":.*$", "", gp$coef) %in% feat, , drop = FALSE]
+    if (nrow(gp) > 0) {
+      pri <- c(pri, do.call(c, lapply(seq_len(nrow(gp)), function(i) {
+        brms::set_prior(sprintf("normal(0, %g)", opts$feature_sd), class = "b",
+                        coef = gp$coef[i], resp = gp$resp[i])
+      })))
+    }
+    message("Feature prior sd = ", opts$feature_sd, " applied to ", nrow(gp), " coefficients")
+  }
   pri
 }
 
@@ -158,7 +199,7 @@ fit_model <- function(train, chains = 4, iter = 1500, warmup = 750,
     formula = make_formula(opts, post_terms),
     data    = train,
     family  = if (opts$bb) brms::beta_binomial() else binomial(),
-    prior   = make_priors(opts),
+    prior   = make_priors(opts, train, post_terms),
     backend = "cmdstanr",
     chains  = chains, cores = chains,
     threads = brms::threading(threads),

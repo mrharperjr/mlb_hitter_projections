@@ -15,7 +15,7 @@ tr  <- make_training(d, ORIGIN, priors)
 dir.create("fits", showWarnings = FALSE)
 fit <- fit_model(tr$data, chains = 4, iter = 2000, warmup = 1000,
                  threads = as.integer(Sys.getenv("BRMS_THREADS", "2")),
-                 file = file.path("fits", paste0("fit_", ORIGIN, "_", design_tag())))
+                 file = file.path("fits", paste0("fit_", ORIGIN, "_", fit_tag())))
 
 # ---- Diagnostics ----------------------------------------------------------
 print(summary(fit))

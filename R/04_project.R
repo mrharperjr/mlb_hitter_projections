@@ -27,7 +27,8 @@ get_phi_draws <- function(fit, ids) {
 # ---- Posterior draws of the 7 conditional probabilities ----------------------
 # Returns a named list (each draws x players). For a beta-binomial fit these are
 # the MEAN probabilities mu; the draw ids are attached for matching phi draws.
-predict_cond_probs <- function(fit, newdata, ndraws = 1000, seed = 1) {
+predict_cond_probs <- function(fit, newdata, ndraws = 1000, seed = 1,
+                               opts = model_opts()) {
   nd <- newdata
   for (nm in c("n_hbp", "n_k", "n_bb", "n_hr", "n_hit", "n_xbh", "n_tr")) nd[[nm]] <- 1L
   for (r in RESPS) nd[[r]] <- 0L
@@ -37,9 +38,20 @@ predict_cond_probs <- function(fit, newdata, ndraws = 1000, seed = 1) {
   total <- brms::ndraws(fit)
   ids   <- sort(sample(seq_len(total), min(ndraws, total)))
 
-  res <- map(RESPS, function(r) {
-    brms::posterior_epred(fit, newdata = nd, resp = r, draw_ids = ids,
+  epred <- function(d, r) {
+    brms::posterior_epred(fit, newdata = d, resp = r, draw_ids = ids,
                           allow_new_levels = TRUE, sample_new_levels = "gaussian")
+  }
+  mode <- opts$season_effect
+  nd_new <- nd
+  nd_new$season_f <- "NEW_SEASON"       # unseen level: effect drawn from N(0, sd_season)
+
+  res <- map(RESPS, function(r) {
+    if (mode == "latest") return(epred(nd, r))
+    p_new <- epred(nd_new, r)
+    if (mode == "new") return(p_new)
+    w <- opts$season_w                  # blend on the logit scale, draw by draw
+    plogis(w * qlogis(epred(nd, r)) + (1 - w) * qlogis(p_new))
   })
   attr(res, "draw_ids") <- ids
   res

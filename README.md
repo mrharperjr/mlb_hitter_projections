@@ -221,3 +221,17 @@ files now. After the 2027 season, score all three with the same script.
 4. **Platoon splits:** shrunk toward handedness-specific league splits.
 5. **Playing-time model:** project PA as well, to produce counting stats and WAR.
 6. **Archetype priors:** a mixture over hitter types for the population distribution.
+
+
+## Projection-time and prior options (added after the ablation)
+
+| Env var / workflow input | Values | Purpose |
+|---|---|---|
+| `SEASON_EFFECT` / `season_effect` | `latest` (default), `new`, `blend` | `latest` carries the last season's league effect forward; `new` draws a fresh effect (mean 0); `blend` mixes them on the logit scale (`SEASON_W`, default 0.5). Targets the year-level bias (e.g. 2023 BABIP). |
+| `FEATURE_PRIOR_SD` / `feature_prior_sd` | `0.5` (default), try `0.25`, `0.15` | Prior sd on process-feature coefficients only. Smaller = more shrinkage, less over-spread. |
+
+Design tags gain `_senew`, `_seb50`, `_fp25` suffixes. The season option does not change the fit.
+`score_backtest` now reports `bias_*` and `slope_*` (slope of actual on projected; 1 = right spread).
+`compare_projections.R` adds `*_adj` (each method minus its own mean error; diagnostic), `blend_*`
+(model averaged with each system) and `systems_only`.
+These changes are untested: no R was run in the authoring environment.

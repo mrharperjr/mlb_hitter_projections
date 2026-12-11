@@ -96,8 +96,28 @@ message(sprintf("\nCommon set: %d hitter-seasons (%d distinct hitters) in season
                 nrow(common), n_distinct(common$fg_id), paste(sort(unique(common$target)), collapse = ", ")))
 if (nrow(common) < 50) stop("Too few matched hitters; check that PlayerId matches.", call. = FALSE)
 
+# ---- Derived methods ----------------------------------------------------------
+# (a) *_adj: each method minus its own pooled PA-weighted mean error on the common
+#     set. A DIAGNOSTIC, not a forecast (it uses the answers): it separates "ranks
+#     hitters well" from "has the right overall level". Hitters who reach 200 PA are
+#     a selected group, so a system that projects everyone can run high on them.
+# (b) blend_*: simple average of our model with one system, and with all systems.
+#     Needs no fitting, so it is a fair out-of-sample test.
+base_methods <- c("model", "marcel", systems)
+for (m in base_methods) {
+  b <- weighted.mean(common[[m]] - common$wrc_act, common$PA_act)
+  common[[paste0(m, "_adj")]] <- common[[m]] - b
+}
+for (s in systems) common[[paste0("blend_", s)]] <- (common$model + common[[s]]) / 2
+if (length(systems) > 1) {
+  common$blend_all <- rowMeans(common[, c("model", systems)])
+  common$systems_only <- rowMeans(common[, systems])       # no model: the industry consensus
+}
+extra   <- c(if (length(systems) > 1) c("blend_all", "systems_only"),
+             paste0("blend_", systems), paste0(base_methods, "_adj"))
+
 # ---- Scores -------------------------------------------------------------------
-methods <- c("model", "marcel", systems)
+methods <- c(base_methods, extra)
 score_methods <- function(d) {
   map_dfr(methods, function(m) {
     tibble(method = m, n = nrow(d),
@@ -122,7 +142,7 @@ message(sprintf("\nOur 80%% predictive interval coverage on the common set: %.1f
 # ---- Paired comparison: is our model closer than each rival? --------------------
 # advantage > 0 means our model had the smaller absolute error. Hitters repeat across
 # seasons, so the bootstrap resamples whole players.
-paired <- map_dfr(setdiff(methods, "model"), function(s) {
+paired <- map_dfr(setdiff(c(base_methods, extra), c("model", "model_adj")), function(s) {
   adv <- abs(common$wrc_act - common[[s]]) - abs(common$wrc_act - common$model)
   idx <- split(seq_along(adv), common$fg_id)
   set.seed(1)
@@ -136,7 +156,8 @@ paired <- map_dfr(setdiff(methods, "model"), function(s) {
          ci95_lo = round(unname(quantile(boots, 0.025)), 2),
          ci95_hi = round(unname(quantile(boots, 0.975)), 2))
 })
-message("\nPaired comparison (positive = our model closer to the actual wRC+):")
+message("\nPaired comparison (positive = our model closer to the actual wRC+). ",
+        "Negative against blend_* / *_adj means that method beat our model alone.")
 print(paired)
 
 dir.create("output", showWarnings = FALSE)
