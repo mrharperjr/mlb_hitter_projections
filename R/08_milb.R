@@ -37,7 +37,7 @@ standardize_milb <- function(raw, season) {
     mlbam_id = as.character(g("xMLBAMID", "MLBAMID", "mlbamid", "mlbam_id")),
     name     = strip_html(g("PlayerName", "Name")),
     team     = strip_html(g("Team", "TeamName", "TeamNameAbb")),
-    level    = normalize_level(g("Level", "level", "aLevel", "Lev")),
+    level    = normalize_level(g("Level", "level", "aLevel", "Lev", "Lg", "lg", "League", "TeamLevel")),
     age      = to_num(g("Age", "age")),
     G   = to_num(g("G")),  PA = to_num(g("PA")),  AB = to_num(g("AB")),
     HR  = to_num(g("HR")), SB = to_num(g("SB")),
@@ -48,7 +48,8 @@ standardize_milb <- function(raw, season) {
     woba   = to_num(g("wOBA")),  xwoba = to_num(g("xwOBA")),
     wrc_plus = to_num(g("wRC_plus", "wRC+"))
   ) %>%
-    filter(!is.na(PA), PA > 0, !is.na(level))
+    mutate(level = if_else(is.na(level) | level == "NA", "UNK", level)) %>%
+    filter(!is.na(PA), PA > 0)
 }
 
 # Candidate JSON endpoints (undocumented; the first that returns rows wins)
@@ -93,12 +94,37 @@ get_milb_season <- function(yr, csv_dir = file.path("data", "milb")) {
                                                   conditionMessage(e)); NULL })
     if (!is.null(raw)) {
       message("  MiLB ", yr, ": endpoint '", nm, "' returned ", nrow(raw), " rows")
+      if (yr == max(seq_len(1) * yr)) {
+        message("  columns: ", paste(names(raw), collapse = ", "))
+        dir.create("output", showWarnings = FALSE)
+        saveRDS(raw, file.path("output", sprintf("milb_raw_%d.rds", yr)))
+        utils::write.csv(utils::head(raw, 200), file.path("output", sprintf("milb_raw_head_%d.csv", yr)),
+                         row.names = FALSE)
+      }
       return(standardize_milb(raw, yr))
     }
   }
   warning("MiLB ", yr, ": web pull failed. Export the page to ", csv,
           " (Export Data button, same filters, season = ", yr, ").", call. = FALSE)
   tibble()
+}
+
+# The FanGraphs export has no age column. Fill it from the Chadwick register
+# (season minus birth year, so it can be off by one around birthdays).
+add_milb_age <- function(milb) {
+  reg <- tryCatch(baseballr::chadwick_player_lu(), error = function(e) {
+    warning("Chadwick register unavailable; MiLB age stays missing: ", conditionMessage(e), call. = FALSE)
+    NULL
+  })
+  if (is.null(reg) || !all(c("key_mlbam", "birth_year") %in% names(reg))) return(milb)
+  ids <- reg %>%
+    transmute(mlbam_id = as.character(key_mlbam), birth_year = suppressWarnings(as.integer(birth_year))) %>%
+    filter(!is.na(mlbam_id), !is.na(birth_year)) %>%
+    distinct(mlbam_id, .keep_all = TRUE)
+  milb %>%
+    left_join(ids, by = "mlbam_id") %>%
+    mutate(age = coalesce(age, as.numeric(season - birth_year))) %>%
+    select(-birth_year)
 }
 
 load_milb <- function(seasons = 2015:2026, cache_dir = "data", refresh = FALSE) {
@@ -112,5 +138,5 @@ load_milb <- function(seasons = 2015:2026, cache_dir = "data", refresh = FALSE) 
     x
   })
   if (nrow(out) == 0) stop("No minor-league data loaded.", call. = FALSE)
-  out
+  add_milb_age(out)
 }
