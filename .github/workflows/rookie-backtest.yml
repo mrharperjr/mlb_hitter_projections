@@ -1,0 +1,85 @@
+name: Rookie backtest
+
+# Fits the debut-season model (minor league features) for each origin and scores it
+# on the next season's debutants with >= 100 PA. Needs the minor league data to load
+# (data/milb/*.csv or the web pull; see "Pull minor league data").
+on:
+  workflow_dispatch:
+    inputs:
+      origins:
+        description: "Origin seasons (JSON list). Origin 2025 projects 2026 debutants."
+        default: "[2025]"
+      iter:
+        description: "Iterations per chain (half are warmup)"
+        default: "1000"
+      last_season:
+        description: "Last completed season"
+        default: "2026"
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-r-env
+        with:
+          with-stan: "false"
+      - name: Pull MLB and minor league data
+        shell: Rscript {0}
+        run: |
+          for (f in list.files("R", full.names = TRUE)) source(f)
+          invisible(load_all_data(seasons = 2015:${{ inputs.last_season }}))
+          invisible(load_milb(2015:${{ inputs.last_season }}))
+      - uses: actions/upload-artifact@v4
+        with:
+          name: data
+          path: data/
+
+  fit:
+    needs: data
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        origin: ${{ fromJSON(inputs.origins) }}
+    env:
+      BRMS_CHAINS: "4"
+      BRMS_THREADS: "1"
+      BRMS_ITER: ${{ inputs.iter }}
+      LAST_SEASON: ${{ inputs.last_season }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-r-env
+      - uses: actions/download-artifact@v4
+        with:
+          name: data
+          path: data/
+      - name: Fit and score origin ${{ matrix.origin }}
+        run: Rscript run_rookie_origin.R ${{ matrix.origin }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rookie-${{ matrix.origin }}
+          path: output/rookie_*.csv
+
+  combine:
+    needs: fit
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-r-env
+        with:
+          with-stan: "false"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rookie-*
+          path: output/
+          merge-multiple: true
+      - name: Score
+        run: Rscript combine_rookie.R
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rookie-results
+          path: output/

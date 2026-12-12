@@ -129,6 +129,9 @@ add_milb_age <- function(milb) {
 
 load_milb <- function(seasons = 2015:2026, cache_dir = "data", refresh = FALSE) {
   dir.create(cache_dir, showWarnings = FALSE, recursive = TRUE)
+  # No minor league season was played in 2020; FanGraphs returns MLB rows for that
+  # year (level missing), which would be mistaken for minor league data.
+  seasons <- setdiff(seasons, 2020L)
   out <- map_dfr(seasons, function(yr) {
     path <- file.path(cache_dir, sprintf("milb_%d.rds", yr))
     if (!refresh && file.exists(path)) return(readRDS(path))
