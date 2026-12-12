@@ -1,0 +1,10 @@
+# Rscript pull_milb.R [first_season] [last_season]   (defaults 2015 and LAST_SEASON/2026)
+for (f in list.files("R", full.names = TRUE)) source(f)
+args  <- commandArgs(trailingOnly = TRUE)
+first <- if (length(args) >= 1) as.integer(args[1]) else 2015L
+last  <- if (length(args) >= 2) as.integer(args[2]) else as.integer(Sys.getenv("LAST_SEASON", "2026"))
+milb  <- load_milb(first:last, refresh = tolower(Sys.getenv("REFRESH", "false")) == "true")
+message("Rows: ", nrow(milb))
+print(milb %>% count(season, level) %>% tidyr::pivot_wider(names_from = level, values_from = n))
+dir.create("output", showWarnings = FALSE)
+readr::write_csv(milb, "output/milb_all.csv")

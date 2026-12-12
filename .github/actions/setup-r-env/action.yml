@@ -26,6 +26,8 @@ runs:
           any::readr
           any::ggplot2
           any::baseballr
+          any::httr
+          any::jsonlite
           any::brms
 
     - name: Install cmdstanr

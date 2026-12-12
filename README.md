@@ -223,15 +223,24 @@ files now. After the 2027 season, score all three with the same script.
 6. **Archetype priors:** a mixture over hitter types for the population distribution.
 
 
-## Projection-time and prior options (added after the ablation)
+## Projection-time and prior options (kept in code, off by default)
 
-| Env var / workflow input | Values | Purpose |
+Tested on origin 2025 (target 2026): neither helped, so the defaults stay and the workflow no longer exposes them.
+They still work from the command line / environment (`SEASON_EFFECT`, `SEASON_W`, `FEATURE_PRIOR_SD`).
+
+| Env var | Values | Result at origin 2025 |
 |---|---|---|
-| `SEASON_EFFECT` / `season_effect` | `latest` (default), `new`, `blend` | `latest` carries the last season's league effect forward; `new` draws a fresh effect (mean 0); `blend` mixes them on the logit scale (`SEASON_W`, default 0.5). Targets the year-level bias (e.g. 2023 BABIP). |
-| `FEATURE_PRIOR_SD` / `feature_prior_sd` | `0.5` (default), try `0.25`, `0.15` | Prior sd on process-feature coefficients only. Smaller = more shrinkage, less over-spread. |
+| `SEASON_EFFECT` | `latest` (default), `new`, `blend` | `latest` RMSE 20.63, bias -0.1; `blend` 21.19, +4.0; `new` 22.62, +8.4 |
+| `FEATURE_PRIOR_SD` | `0.5` (default), 0.25, 0.15 | RMSE 20.63 / 20.62 / 20.62; spread slope unchanged (0.65) |
 
-Design tags gain `_senew`, `_seb50`, `_fp25` suffixes. The season option does not change the fit.
-`score_backtest` now reports `bias_*` and `slope_*` (slope of actual on projected; 1 = right spread).
-`compare_projections.R` adds `*_adj` (each method minus its own mean error; diagnostic), `blend_*`
-(model averaged with each system) and `systems_only`.
-These changes are untested: no R was run in the authoring environment.
+Design tags gain `_senew`, `_seb50`, `_fp25` suffixes. `score_backtest` reports `bias_*` and `slope_*`.
+`compare_projections.R` adds `*_adj`, `blend_*` and `systems_only`.
+
+## Minor league data and the rookie model (in progress)
+
+`R/08_milb.R` loads FanGraphs minor-league batting by level (DSL, CPX, A, A+, AA, AAA), one row per
+player x season x level, from `data/milb/milb_<season>.csv` (hand export, used first) or the JSON endpoints
+behind the page (unverified). Run the "Pull minor league data" workflow: it caches the data and runs
+`explore_milb.R`, which reports coverage, how many MLB debutants have a prior-season MiLB record
+(linked by MLBAM id), and how MiLB K%, BB%, ISO and BABIP carry into the next MLB season by level.
+The rookie model is built after reading that output.

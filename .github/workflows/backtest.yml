@@ -20,15 +20,6 @@ on:
       features:
         description: 'Process-feature sets (JSON list): all, lag, decisions, contact, damage, speed, combos with + (decisions+contact), or - to drop (-damage)'
         default: '["all"]'
-      feature_prior_sd:
-        description: 'Prior sd on process-feature coefficients (JSON list). 0.5 = original; try 0.25 and 0.15 to shrink harder. Each value refits.'
-        default: '[0.5]'
-      season_effect:
-        description: 'How projections treat the league-wide season effect (JSON list): latest (carry last season forward), new (fresh draw, mean 0), blend (logit mix, weight below). Each value refits, so list only what you need.'
-        default: '["latest"]'
-      season_w:
-        description: "Weight on the latest season effect when season_effect is blend"
-        default: "0.5"
       iter:
         description: "Iterations per chain (half are warmup)"
         default: "800"
@@ -69,8 +60,6 @@ jobs:
         origin: ${{ fromJSON(inputs.origins) }}
         design: ${{ fromJSON(inputs.designs) }}
         features: ${{ fromJSON(inputs.features) }}
-        season_effect: ${{ fromJSON(inputs.season_effect) }}
-        feature_prior_sd: ${{ fromJSON(inputs.feature_prior_sd) }}
     env:
       BRMS_CHAINS: "4"
       BRMS_THREADS: "1"
@@ -84,9 +73,6 @@ jobs:
       PLAYER_RE: ${{ contains(matrix.design, '_pl') }}
       BETA_BINOMIAL: ${{ endsWith(matrix.design, '_bb') }}
       FEATURES: ${{ matrix.features }}
-      SEASON_EFFECT: ${{ matrix.season_effect }}
-      SEASON_W: ${{ inputs.season_w }}
-      FEATURE_PRIOR_SD: ${{ matrix.feature_prior_sd }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-r-env
@@ -98,7 +84,7 @@ jobs:
         run: Rscript run_one_origin.R ${{ matrix.origin }}
       - uses: actions/upload-artifact@v4
         with:
-          name: backtest-${{ matrix.origin }}-${{ matrix.design }}-${{ matrix.features }}-${{ matrix.season_effect }}-fp${{ matrix.feature_prior_sd }}
+          name: backtest-${{ matrix.origin }}-${{ matrix.design }}-${{ matrix.features }}
           # Each job has its own runner, so output/ holds only this job's files:
           # backtest_*, age_curve_*, phi_*, fixef_*, fit_diag_*
           path: output/*.csv
