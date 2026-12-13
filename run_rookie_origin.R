@@ -8,6 +8,10 @@ iter    <- as.integer(Sys.getenv("BRMS_ITER", "1500"))
 threads <- as.integer(Sys.getenv("BRMS_THREADS", "1"))
 last    <- as.integer(Sys.getenv("LAST_SEASON", "2026"))
 for (f in list.files("R", full.names = TRUE)) source(f)
+# Rookie-class effects are mostly luck and selection, not a persistent league level, so
+# project with a fresh draw of the season effect (mean 0) instead of carrying the last
+# class forward. Override with ROOKIE_SEASON_EFFECT=latest to compare.
+Sys.setenv(SEASON_EFFECT = Sys.getenv("ROOKIE_SEASON_EFFECT", "new"))
 
 dat <- load_all_data(seasons = 2015:last)
 mp  <- milb_player_features(load_milb(2015:last))

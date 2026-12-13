@@ -10,3 +10,18 @@ write_csv(res, "output/rookie_players.csv")
 by_year <- score_rookie(res, TRUE); overall <- score_rookie(res, FALSE)
 write_csv(by_year, "output/rookie_scores_by_year.csv"); write_csv(overall, "output/rookie_scores_overall.csv")
 print(by_year, width = Inf); print(overall, width = Inf)
+
+# Paired comparison with a bootstrap over rookies (each appears once).
+# advantage > 0 = our model had the smaller absolute error.
+set.seed(1)
+paired <- map_dfr(c("base_wrc", "base_lm"), function(b) {
+  ok  <- !is.na(res[[b]])
+  adv <- abs(res$wrc_act - res[[b]])[ok] - abs(res$wrc_act - res$wrc_med)[ok]
+  bs  <- replicate(2000, mean(sample(adv, length(adv), replace = TRUE)))
+  tibble(versus = sub("base_", "", b), n = length(adv),
+         model_closer_pct = round(100 * mean(adv > 0), 1),
+         mean_abs_error_advantage = round(mean(adv), 2),
+         ci95_lo = round(unname(quantile(bs, 0.025)), 2),
+         ci95_hi = round(unname(quantile(bs, 0.975)), 2))
+})
+print(paired); write_csv(paired, "output/rookie_paired.csv")

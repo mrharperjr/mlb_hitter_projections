@@ -78,17 +78,20 @@ rookie_scaler <- function(df) {
     x <- df[[v]][df$has_milb == 1]
     tibble(var = v, mu = mean(x, na.rm = TRUE), sd = max(sd(x, na.rm = TRUE), 1e-6))
   })
-  bind_rows(sc, tibble(var = "age", mu = mean(df$age, na.rm = TRUE),
-                       sd = max(sd(df$age, na.rm = TRUE), 1e-6)))
+  all_rows <- map_dfr(c("age", "lpa_mlb"), function(v) {
+    tibble(var = v, mu = mean(df[[v]], na.rm = TRUE), sd = max(sd(df[[v]], na.rm = TRUE), 1e-6))
+  })
+  bind_rows(sc, all_rows)
 }
 
 apply_rookie_scaler <- function(df, sc) {
   nm <- c(lvl_num = "z_lvl", d_k = "z_dk", d_bb = "z_dbb", d_hr = "z_dhr",
-          d_hit = "z_dhit", d_xbh = "z_dxbh", lpa = "z_mpa", mwrc = "z_mwrc", age = "z_age")
+          d_hit = "z_dhit", d_xbh = "z_dxbh", lpa = "z_mpa", mwrc = "z_mwrc", age = "z_age",
+          lpa_mlb = "z_pa")
   for (v in names(nm)) {
     i <- match(v, sc$var)
     z <- (df[[v]] - sc$mu[i]) / sc$sd[i]
-    df[[nm[[v]]]] <- if (v == "age") z else ifelse(df$has_milb == 1 & is.finite(z), z, 0)
+    df[[nm[[v]]]] <- if (v %in% c("age", "lpa_mlb")) z else ifelse(df$has_milb == 1 & is.finite(z), z, 0)
   }
   df
 }
@@ -96,7 +99,8 @@ apply_rookie_scaler <- function(df, sc) {
 make_rookie_training <- function(d, mp, origin, first_debut = 2018, min_pa = 30) {
   deb <- rookie_debuts(d %>% filter(season <= origin), first_debut, min_pa)
   base <- deb %>% transmute(fg_id, mlbam_id, name, target_season = season, age,
-                            PA, pf, wRC_plus, across(all_of(TARGET_COLS)))
+                            PA, pf, wRC_plus, across(all_of(TARGET_COLS)),
+                            lpa_mlb = log(PA))
   df <- attach_milb(base, mp)
   sc <- rookie_scaler(df)
   df <- apply_rookie_scaler(df, sc) %>%
@@ -108,7 +112,10 @@ make_rookie_training <- function(d, mp, origin, first_debut = 2018, min_pa = 30)
 }
 
 make_rookie_formula <- function() {
-  base <- c("z_age", "z_lvl", "has_milb", "(1 | season_f)")
+  # z_pa: log of the debut-season PA. Projections are conditional on playing time, and
+  # the 30+ PA training set includes cups of coffee who are worse than the 100+ PA
+  # hitters we score. Without this term the model under-projects the latter.
+  base <- c("z_age", "z_lvl", "has_milb", "z_pa", "(1 | season_f)")
   mk <- function(lhs, extra = character(0)) {
     brms::bf(as.formula(paste(lhs, "~", paste(c(base, extra), collapse = " + "))))
   }
@@ -158,7 +165,7 @@ run_rookie_origin <- function(dat, mp, origin, min_eval_pa = 100, ndraws = 1000,
     filter(season == origin + 1)
   nd <- tgt %>%
     transmute(fg_id, mlbam_id, name, target_season = season, age,
-              PA_act = PA, n_act = n, pf_act = pf, wrc_act = wRC_plus,
+              lpa_mlb = log(PA), PA_act = PA, n_act = n, pf_act = pf, wrc_act = wRC_plus,
               k_act = SO / n, bb_act = ubb / n, hr600_act = 600 * HR / n,
               babip_act = yhit / n_hit) %>%
     filter(!is.na(wrc_act))
