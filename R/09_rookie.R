@@ -111,11 +111,12 @@ make_rookie_training <- function(d, mp, origin, first_debut = 2018, min_pa = 30)
   list(data = df, scaler = sc)
 }
 
-make_rookie_formula <- function() {
-  # z_pa: log of the debut-season PA. Projections are conditional on playing time, and
-  # the 30+ PA training set includes cups of coffee who are worse than the 100+ PA
-  # hitters we score. Without this term the model under-projects the latter.
-  base <- c("z_age", "z_lvl", "has_milb", "z_pa", "(1 | season_f)")
+make_rookie_formula <- function(use_pa = FALSE) {
+  # z_pa (log debut-season PA) is OFF by default: playing time is partly a result of how
+  # the rookie hit (bad hitters get sent down), so conditioning on actual PA leaks the
+  # outcome and flatters the backtest. Keep the training and scoring populations the
+  # same instead (train_min_pa below).
+  base <- c("z_age", "z_lvl", "has_milb", if (use_pa) "z_pa", "(1 | season_f)")
   mk <- function(lhs, extra = character(0)) {
     brms::bf(as.formula(paste(lhs, "~", paste(c(base, extra), collapse = " + "))))
   }
@@ -139,10 +140,10 @@ make_rookie_priors <- function() {
   )))
 }
 
-fit_rookie_model <- function(train, chains = 4, iter = 1500, warmup = 750, threads = 1,
+fit_rookie_model <- function(train, use_pa = FALSE, chains = 4, iter = 1500, warmup = 750, threads = 1,
                              adapt_delta = 0.95, file = NULL, seed = 2027, ...) {
   brms::brm(
-    formula = make_rookie_formula(), data = train, family = brms::beta_binomial(),
+    formula = make_rookie_formula(use_pa), data = train, family = brms::beta_binomial(),
     prior = make_rookie_priors(), backend = "cmdstanr",
     chains = chains, cores = chains, threads = brms::threading(threads),
     iter = iter, warmup = warmup, init = 0,
@@ -152,13 +153,17 @@ fit_rookie_model <- function(train, chains = 4, iter = 1500, warmup = 750, threa
 
 # Fit through `origin`, project the debutants of origin + 1 who reach min_eval_pa PA.
 run_rookie_origin <- function(dat, mp, origin, min_eval_pa = 100, ndraws = 1000,
+                              train_min_pa = as.numeric(Sys.getenv("ROOKIE_TRAIN_MIN_PA", "100")),
+                              use_pa = tolower(Sys.getenv("ROOKIE_USE_PA", "false")) == "true",
                               fit_args = list(), fit_dir = "fits") {
+  tag <- paste0("rookie_min", train_min_pa, if (use_pa) "_pa" else "")
   d <- dat$d
   message("\n==== Rookie origin ", origin, " -> debutants of ", origin + 1, " ====")
-  tr <- make_rookie_training(d, mp, origin)
+  tr <- make_rookie_training(d, mp, origin, min_pa = train_min_pa)
   dir.create(fit_dir, showWarnings = FALSE)
   fit <- do.call(fit_rookie_model,
-                 c(list(train = tr$data, file = file.path(fit_dir, paste0("rookie_fit_", origin))),
+                 c(list(train = tr$data, use_pa = use_pa,
+                        file = file.path(fit_dir, paste0(tag, "_fit_", origin))),
                    fit_args))
 
   tgt <- rookie_debuts(d %>% filter(season <= origin + 1), min_pa = min_eval_pa) %>%
@@ -185,7 +190,7 @@ run_rookie_origin <- function(dat, mp, origin, min_eval_pa = 100, ndraws = 1000,
   tot_n <- sum(tdat$n_hbp)
 
   proj$summary %>%
-    mutate(origin = origin, target = origin + 1, design = "rookie_v1",
+    mutate(origin = origin, target = origin + 1, design = tag,
            has_milb = nd$has_milb, top_level = nd$top_level, milb_pa = nd$milb_pa,
            PA_act = nd$PA_act, wrc_act = nd$wrc_act, crps = crps,
            k_act = nd$k_act, bb_act = nd$bb_act,
