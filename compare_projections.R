@@ -167,3 +167,61 @@ write_csv(paired, "output/projection_comparison_paired.csv")
 message("\nReminders: preseason systems also use offseason news we do not see; we are ",
         "scored at the actual park; rookies are excluded. A difference whose 95% interval ",
         "contains 0 is a tie.")
+
+# =============================================================================
+# Component comparison: K%, BB%, HR per 600 PA (when the exported files have them)
+# =============================================================================
+# Accepted columns in each CSV: "K%", "BB%", and either "HR%" or "HR" together with "PA"
+# (HR per 600 PA = 600 * HR / PA). Files without them are skipped for that component.
+# Note: our rates are per plate appearance less IBB and sacrifice bunts, the exported ones
+# per PA, a relative difference of about 1%. Compare systems with each other first.
+read_comp_file <- function(path) {
+  base   <- sub("\\.csv$", "", basename(path), ignore.case = TRUE)
+  raw <- readr::read_csv(path, show_col_types = FALSE,
+                         col_types = readr::cols(.default = readr::col_character()))
+  g <- function(...) get_col(raw, c(...), required = FALSE)
+  hr_pct <- as_frac(g("HR%", "HR_pct"))
+  hr_cnt <- to_num(g("HR")); pa <- to_num(g("PA"))
+  tibble(
+    fg_id  = as.character(g("PlayerId", "playerid", "playerId", "IDfg")),
+    system = tolower(sub("_\\d{4}$", "", base)),
+    target = as.integer(sub("^.*_(\\d{4})$", "\\1", base)),
+    k      = as_frac(g("K%", "K_pct")),
+    bb     = as_frac(g("BB%", "BB_pct")),
+    hr600  = ifelse(!is.na(hr_pct), 600 * hr_pct, 600 * hr_cnt / pa)
+  ) %>% filter(!is.na(fg_id))
+}
+ext_c <- tryCatch(map_dfr(files, read_comp_file) %>% distinct(fg_id, target, system, .keep_all = TRUE),
+                  error = function(e) { message("\nComponent files not readable: ", conditionMessage(e)); NULL })
+
+if (!is.null(ext_c) && nrow(ext_c) > 0) {
+  our_c <- all_ours %>% filter(design == design_name) %>%
+    transmute(fg_id, target, PA_act, model_k = k_pct, model_bb = bb_pct, model_hr600 = hr_per600,
+              act_k = k_act, act_bb = bb_act, act_hr600 = hr600_act)
+  comp_rows <- map_dfr(c("k", "bb", "hr600"), function(cc) {
+    w <- ext_c %>% filter(!is.na(.data[[cc]])) %>%
+      select(fg_id, target, system, value = all_of(cc)) %>%
+      tidyr::pivot_wider(names_from = system, values_from = value)
+    sys <- intersect(systems, names(w))
+    if (length(sys) == 0) { message("\nNo ", cc, " column found in the files; skipped."); return(NULL) }
+    d <- our_c %>% filter(target %in% ok_targets) %>%
+      inner_join(w, by = c("fg_id", "target")) %>%
+      filter(if_all(all_of(sys), ~ !is.na(.x)), PA_act >= 200)
+    d$model <- d[[paste0("model_", cc)]]; d$actual <- d[[paste0("act_", cc)]]
+    if (length(sys) > 1) d$systems_mean <- rowMeans(d[, sys])
+    d$blend_all <- rowMeans(d[, c("model", sys)])
+    meths <- c("model", sys, if (length(sys) > 1) "systems_mean", "blend_all")
+    map_dfr(meths, function(m) {
+      tibble(component = cc, method = m, n = nrow(d),
+             rmse = sqrt(weighted.mean((d[[m]] - d$actual)^2, d$PA_act)),
+             bias = weighted.mean(d[[m]] - d$actual, d$PA_act),
+             cor  = cor(d[[m]], d$actual))
+    })
+  })
+  if (nrow(comp_rows) > 0) {
+    message("\nComponent comparison (PA-weighted, hitters with >= 200 PA, same hitters for every method):")
+    comp_rows <- comp_rows %>% mutate(across(c(rmse, bias), ~ signif(.x, 4)), cor = round(cor, 3))
+    print(comp_rows, n = Inf)
+    write_csv(comp_rows, "output/projection_comparison_components.csv")
+  }
+}

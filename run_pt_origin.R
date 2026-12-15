@@ -1,0 +1,16 @@
+# Rscript run_pt_origin.R <origin>   e.g. 2025 -> fits through 2025, projects 2026 PA
+# Env: BRMS_CHAINS (4), BRMS_ITER (1500), BRMS_THREADS (1), LAST_SEASON (2026)
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) < 1) stop("Usage: Rscript run_pt_origin.R <origin season>")
+origin  <- as.integer(args[1])
+chains  <- as.integer(Sys.getenv("BRMS_CHAINS", "4"))
+iter    <- as.integer(Sys.getenv("BRMS_ITER", "1500"))
+threads <- as.integer(Sys.getenv("BRMS_THREADS", "1"))
+last    <- as.integer(Sys.getenv("LAST_SEASON", "2026"))
+for (f in list.files("R", full.names = TRUE)) source(f)
+dat <- load_all_data(seasons = 2015:last)
+res <- run_pt_origin(dat, origin, fit_args = list(chains = chains, iter = iter,
+                                                  warmup = iter %/% 2, threads = threads))
+dir.create("output", showWarnings = FALSE)
+write_csv(res, sprintf("output/pt_%d.csv", origin))
+print(score_pt(res), width = Inf)
