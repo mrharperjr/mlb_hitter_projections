@@ -73,7 +73,7 @@ run_one_origin <- function(dat, origin, first_target = 2016, min_eval_pa = 200,
 
   proj$summary %>%
     mutate(origin = origin, target = origin + 1, design = design_tag(),
-           PA_act = nd$PA_act, wrc_act = nd$wrc_act, crps = crps,
+           PA_act = nd$PA_act, n_act = nd$n_act, wrc_act = nd$wrc_act, crps = crps,
            k_act = nd$k_act, bb_act = nd$bb_act,
            hr600_act = nd$hr600_act, babip_act = nd$babip_act) %>%
     left_join(marcel, by = "fg_id") %>%

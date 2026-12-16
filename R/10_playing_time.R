@@ -67,6 +67,17 @@ run_pt_origin <- function(dat, origin, ndraws = 1000, fit_args = list(), fit_dir
   train <- all %>% filter(target_season <= origin, target_season != 2020)
   test  <- all %>% filter(target_season == origin + 1)
   message(sprintf("Training rows: %d; projecting %d hitters", nrow(train), nrow(test)))
+  # Data checks: the hitter table should hold every hitter with a PA, and a player with
+  # pa_act == 0 should be absent from it in the target season.
+  in_target <- d$fg_id[d$season == origin + 1]
+  zero <- test$pa_act == 0
+  message(sprintf(paste0("Check, season %d: table has %d hitters (%d with >= 50 PA); %d players had >= 50 PA in %d; ",
+                         "%.1f%% of them have no PA in %d, and %d of those ARE in the %d table (should be 0)"),
+                  origin + 1, length(in_target), sum(d$PA[d$season == origin + 1] >= 50),
+                  nrow(test), origin, 100 * mean(zero), origin + 1,
+                  sum(test$fg_id[zero] %in% in_target), origin + 1))
+  message("Hitters per season in the table:")
+  print(d %>% count(season, name = "hitters"), n = Inf)
 
   dir.create(fit_dir, showWarnings = FALSE)
   fit <- do.call(fit_pt_model, c(list(train = train,
