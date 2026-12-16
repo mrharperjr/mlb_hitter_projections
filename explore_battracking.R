@@ -17,7 +17,8 @@ print(bt %>% group_by(season) %>%
 message("\n== 2. Year-to-year correlation (same hitters, consecutive seasons) ==")
 pairs <- bt %>% inner_join(bt %>% mutate(season = season - 1L), by = c("mlbam_id", "season"),
                            suffix = c("", "_next"))
-vars <- intersect(c("bat_speed", "swing_len", "sq_up", "blast", "fast_swing", "attack_ang", "tilt"), names(bt))
+vars <- intersect(c("bat_speed", "swing_len", "sq_up", "blast", "fast_swing", "swing_tilt", "attack_ang", "attack_dir",
+                         "ideal_aa", "icpt_plate", "icpt_batter", "stance_y", "stance_x"), names(bt))
 stab <- map_dfr(vars, function(v) {
   ok <- is.finite(pairs[[v]]) & is.finite(pairs[[paste0(v, "_next")]])
   tibble(metric = v, n = sum(ok), r = cor(pairs[[v]][ok], pairs[[paste0(v, "_next")]][ok]))
@@ -38,4 +39,12 @@ ex <- intersect(c("bat_speed", "swing_len"), names(dat))
 print(bind_rows(inc("hr_c_next", "hr_c", ex), inc("k_next", "k", ex), inc("iso_next", "iso", ex)))
 message("Only 2023-26 exist, so these are a few hundred hitter pairs at best. Read the R2 gains ",
         "as a hint, not a verdict.")
+sp <- intersect(c("swing_tilt", "attack_ang", "attack_dir", "ideal_aa", "icpt_plate", "stance_y", "stance_x"),
+                names(dat))
+if (length(sp) > 0) {
+  dat <- dat %>% filter(if_all(all_of(sp), is.finite))
+  message("\n== 4. Adding swing path / stance to bat speed + swing length (n = ", nrow(dat), ") ==")
+  print(bind_rows(inc("hr_c_next", "hr_c", c(ex, sp)), inc("k_next", "k", c(ex, sp)),
+                  inc("iso_next", "iso", c(ex, sp))))
+}
 write_csv(stab, "output/battracking_stability.csv")

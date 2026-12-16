@@ -16,9 +16,7 @@ BT_COLUMNS <- list(
   swing_len  = c("swing_length", "avg_swing_length"),
   sq_up      = c("squared_up_per_swing", "squared_up_swing", "squared_up_swing_rate"),
   blast      = c("blast_per_swing", "blast_swing", "blast_swing_rate"),
-  fast_swing = c("hard_swing_rate", "fast_swing_rate", "fast_swing_pct"),
-  attack_ang = c("attack_angle", "avg_attack_angle"),
-  tilt       = c("swing_path_tilt", "avg_swing_path_tilt")
+  fast_swing = c("hard_swing_rate", "fast_swing_rate", "fast_swing_pct")
 )
 
 standardize_bt <- function(raw, season) {
@@ -50,7 +48,36 @@ get_bt_season <- function(yr, csv_dir = file.path("data", "battracking")) {
   }
   if (is.null(raw) || nrow(raw) == 0) return(tibble())
   message("  Bat tracking ", yr, " columns: ", paste(names(raw), collapse = ", "))
-  standardize_bt(raw, yr)
+  out <- standardize_bt(raw, yr)
+  sp <- get_bt_swingpath(yr, csv_dir)
+  if (nrow(sp) > 0) out <- out %>% left_join(sp, by = c("mlbam_id", "season"))
+  out
+}
+
+# Optional second file: data/battracking/bat_tracking_swing_path_<season>.csv
+# (swing tilt, attack angle/direction, ideal attack angle rate, intercept point, stance position).
+# A hitter can appear once per batting side, so rows are combined with a swings-weighted mean.
+get_bt_swingpath <- function(yr, csv_dir = file.path("data", "battracking")) {
+  f <- file.path(csv_dir, sprintf("bat_tracking_swing_path_%d.csv", yr))
+  if (!file.exists(f)) return(tibble())
+  message("  Swing path ", yr, ": reading ", f)
+  raw <- readr::read_csv(f, show_col_types = FALSE,
+                         col_types = readr::cols(.default = readr::col_character()))
+  num <- function(nm) to_num(get_col(raw, nm, required = FALSE))
+  tibble(mlbam_id = as.character(get_col(raw, c("id", "player_id"), required = FALSE)),
+         season = as.integer(yr),
+         side = as.character(get_col(raw, "side", required = FALSE)),
+         w = num("competitive_swings"),
+         swing_tilt = num("swing_tilt"), attack_ang = num("attack_angle"),
+         attack_dir = num("attack_direction"), ideal_aa = num("ideal_attack_angle_rate"),
+         icpt_plate = num("avg_intercept_y_vs_plate"), icpt_batter = num("avg_intercept_y_vs_batter"),
+         stance_y = num("avg_batter_y_position"), stance_x = num("avg_batter_x_position")) %>%
+    filter(!is.na(mlbam_id)) %>%
+    group_by(mlbam_id, season) %>%
+    summarise(bats = if (n_distinct(side) > 1) "S" else first(side),
+              across(c(swing_tilt, attack_ang, attack_dir, ideal_aa, icpt_plate, icpt_batter,
+                       stance_y, stance_x), ~ weighted.mean(.x, pmax(w, 1), na.rm = TRUE)),
+              .groups = "drop")
 }
 
 load_battracking <- function(seasons = 2023:2026, cache_dir = "data", refresh = FALSE) {
