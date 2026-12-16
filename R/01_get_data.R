@@ -2,17 +2,37 @@
 # 01_get_data.R — pull FanGraphs leaderboards, Savant sprint speed, FG Guts
 # =============================================================================
 
+FG_PAGE <- 200L  # FanGraphs can silently cap one response at 200 rows, so always page
+
 get_fg_season <- function(yr) {
-  pull <- function(pos) {
+  pull <- function(pos, page) {
     baseballr::fg_batter_leaders(
       startseason = as.character(yr), endseason = as.character(yr),
-      qual = "0", pos = pos, pageitems = "10000"
+      qual = "0", pos = pos, pageitems = as.character(FG_PAGE), pagenum = as.character(page)
     )
   }
-  raw <- tryCatch(pull("np"), error = function(e) {
+  pull_all <- function(pos) {
+    pages <- list(); seen <- character(); id_col <- NULL
+    for (page in 1:30) {
+      x <- pull(pos, page)
+      if (is.null(x) || nrow(x) == 0) break
+      if (is.null(id_col)) id_col <- intersect(c("playerid", "PlayerId", "xMLBAMID"), names(x))[1]
+      ids <- if (is.na(id_col)) do.call(paste, c(x[1:min(4, ncol(x))], sep = "|")) else as.character(x[[id_col]])
+      new <- !(ids %in% seen)
+      if (!any(new)) break                      # page repeats earlier rows: no more data
+      pages[[page]] <- x[new, , drop = FALSE]
+      seen <- c(seen, ids[new])
+      if (nrow(x) < FG_PAGE) break
+      Sys.sleep(0.5)
+    }
+    out <- dplyr::bind_rows(pages)
+    message(sprintf("  FanGraphs %d: %d hitters over %d page(s)", yr, nrow(out), length(pages)))
+    out
+  }
+  raw <- tryCatch(pull_all("np"), error = function(e) {
     message("  pos = 'np' failed for ", yr, " (", conditionMessage(e),
             "); retrying with pos = 'all' (pitchers included)")
-    pull("all")
+    pull_all("all")
   })
   out <- standardize_fg(raw)
   out$season <- as.integer(yr)
@@ -64,9 +84,13 @@ load_all_data <- function(seasons = 2015:2026, cache_dir = "data", refresh = FAL
 
   message("Pulling FanGraphs leaderboards...")
   fg <- map_dfr(seasons, function(yr) {
-    cached(file.path(cache_dir, sprintf("fg_%d.rds", yr)), function() {
-      message("  FanGraphs ", yr); Sys.sleep(1); get_fg_season(yr)
-    })
+    path <- file.path(cache_dir, sprintf("fg_%d.rds", yr))
+    # A cached season with exactly 200 rows is a truncated pull from before paging: redo it
+    if (!refresh && file.exists(path) && nrow(readRDS(path)) == 200L) {
+      message("  FanGraphs ", yr, ": cached file has exactly 200 rows (truncated); re-pulling")
+      file.remove(path)
+    }
+    cached(path, function() { Sys.sleep(1); get_fg_season(yr) })
   })
 
   message("Pulling Savant sprint speed...")
