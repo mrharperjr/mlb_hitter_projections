@@ -1,5 +1,7 @@
 # =============================================================================
 # 10_playing_time.R — plate-appearance (playing time) model
+# (Default family is now a zero-inflated beta on PA/800: bounded, so no impossible 750+ PA tail.
+#  Set PT_FAMILY=lognormal for the original hurdle-lognormal.)
 # =============================================================================
 # Projects PA in season t for every hitter who had >= 50 PA in season t-1, using
 # only data through t-1. A hurdle-lognormal model (brms):
@@ -16,6 +18,8 @@
 
 PT_MIN_PRIOR_PA <- 50
 PT_SHORT_2020   <- 162 / 60          # 2020 was a 60-game season
+PT_MAX          <- 800               # PA ceiling for the bounded (beta) family
+PT_FAMILY       <- Sys.getenv("PT_FAMILY", "beta")   # "beta" (default) or "lognormal"
 
 pt_features <- function(d, origin = NULL, first_target = 2016) {
   d1 <- d %>%
@@ -36,6 +40,7 @@ pt_features <- function(d, origin = NULL, first_target = 2016) {
            wrc1 = coalesce(wrc1, 100),
            lpa1 = log1p(pa1) - 5, lpa2 = log1p(pa2) - 5, lpa3 = log1p(pa3) - 5,
            perf = (pmin(pmax(wrc1, 0), 220) - 100) / 50 * pa1 / (pa1 + 150),
+           pa_frac = pmin(pa_act, PT_MAX - 1) / PT_MAX,
            season_f = factor(target_season),
            base_last = pa1, base_w = (3 * pa1 + 2 * pa2 + pa3) / 6) %>%
     filter(target_season >= first_target)
@@ -43,12 +48,19 @@ pt_features <- function(d, origin = NULL, first_target = 2016) {
   out
 }
 
-make_pt_formula <- function() {
+make_pt_formula <- function(family = PT_FAMILY) {
   rhs <- "s(age, k = 4) + lpa1 + lpa2 + lpa3 + perf"
-  brms::bf(as.formula(paste("pa_act ~", rhs, "+ (1 | season_f)")),
-           hu    = as.formula(paste("~", rhs)),
-           sigma = ~ lpa1,
-           family = brms::hurdle_lognormal())
+  if (family == "lognormal") {
+    return(brms::bf(as.formula(paste("pa_act ~", rhs, "+ (1 | season_f)")),
+                    hu    = as.formula(paste("~", rhs)),
+                    sigma = ~ lpa1,
+                    family = brms::hurdle_lognormal()))
+  }
+  # Bounded: PA / PT_MAX ~ zero-inflated beta. zi = P(no PA); phi (precision) varies with workload.
+  brms::bf(as.formula(paste("pa_frac ~", rhs, "+ (1 | season_f)")),
+           zi  = as.formula(paste("~", rhs)),
+           phi = ~ lpa1,
+           family = brms::zero_inflated_beta())
 }
 
 fit_pt_model <- function(train, chains = 4, iter = 1500, warmup = 750, threads = 1,
@@ -81,12 +93,13 @@ run_pt_origin <- function(dat, origin, ndraws = 1000, fit_args = list(), fit_dir
 
   dir.create(fit_dir, showWarnings = FALSE)
   fit <- do.call(fit_pt_model, c(list(train = train,
-                                      file = file.path(fit_dir, paste0("pt_fit_", origin))), fit_args))
+                                      file = file.path(fit_dir, paste0("pt_fit_", PT_FAMILY, "_", origin))), fit_args))
 
   nd <- test %>% mutate(season_f = "NEW_SEASON")
   set.seed(1)
   draws <- brms::posterior_predict(fit, newdata = nd, ndraws = min(ndraws, brms::ndraws(fit)),
                                    allow_new_levels = TRUE, sample_new_levels = "gaussian")
+  if (PT_FAMILY != "lognormal") draws <- draws * PT_MAX     # back to plate appearances
   q <- function(p) apply(draws, 2, quantile, probs = p, names = FALSE)
   test %>%
     mutate(origin = origin, target = origin + 1,
