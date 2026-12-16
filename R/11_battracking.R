@@ -16,13 +16,13 @@ BT_COLUMNS <- list(
   swing_len  = c("swing_length", "avg_swing_length"),
   sq_up      = c("squared_up_per_swing", "squared_up_swing", "squared_up_swing_rate"),
   blast      = c("blast_per_swing", "blast_swing", "blast_swing_rate"),
-  fast_swing = c("fast_swing_rate", "fast_swing_pct"),
+  fast_swing = c("hard_swing_rate", "fast_swing_rate", "fast_swing_pct"),
   attack_ang = c("attack_angle", "avg_attack_angle"),
   tilt       = c("swing_path_tilt", "avg_swing_path_tilt")
 )
 
 standardize_bt <- function(raw, season) {
-  out <- tibble(season = as.integer(season))
+  out <- tibble(season = rep(as.integer(season), nrow(raw)))
   for (nm in names(BT_COLUMNS)) {
     v <- get_col(raw, BT_COLUMNS[[nm]], required = FALSE)
     out[[nm]] <- if (nm %in% c("mlbam_id", "name")) as.character(v) else to_num(v)
