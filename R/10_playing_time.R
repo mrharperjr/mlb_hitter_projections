@@ -57,7 +57,11 @@ make_pt_formula <- function(family = PT_FAMILY) {
                     family = brms::hurdle_lognormal()))
   }
   # Bounded: PA / PT_MAX ~ zero-inflated beta. zi = P(no PA); phi (precision) varies with workload.
-  brms::bf(as.formula(paste("pa_frac ~", rhs, "+ (1 | season_f)")),
+  # Mean: last season's workload enters as a smooth (the linear version over-projected
+  # mid-range hitters and under-projected full-timers: regression toward the middle).
+  rhs_mu <- if (Sys.getenv("PT_NONLIN", "true") == "true")
+    "s(age, k = 4) + s(lpa1, k = 4) + lpa2 + lpa3 + perf" else rhs
+  brms::bf(as.formula(paste("pa_frac ~", rhs_mu, "+ (1 | season_f)")),
            zi  = as.formula(paste("~", rhs)),
            phi = ~ lpa1,
            family = brms::zero_inflated_beta())
@@ -93,7 +97,7 @@ run_pt_origin <- function(dat, origin, ndraws = 1000, fit_args = list(), fit_dir
 
   dir.create(fit_dir, showWarnings = FALSE)
   fit <- do.call(fit_pt_model, c(list(train = train,
-                                      file = file.path(fit_dir, paste0("pt_fit_", PT_FAMILY, "_", origin))), fit_args))
+                                      file = file.path(fit_dir, paste0("pt_fit_", PT_FAMILY, Sys.getenv("PT_NONLIN", "true"), "_", origin))), fit_args))
 
   nd <- test %>% mutate(season_f = "NEW_SEASON")
   set.seed(1)
