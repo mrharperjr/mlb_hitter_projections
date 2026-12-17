@@ -195,7 +195,24 @@ ext_c <- tryCatch(map_dfr(files, read_comp_file) %>% distinct(fg_id, target, sys
                   error = function(e) { message("\nComponent files not readable: ", conditionMessage(e)); NULL })
 
 if (!is.null(ext_c) && nrow(ext_c) > 0) {
-  our_c <- all_ours %>% filter(design == design_name) %>%
+  our_c <- all_ours %>% filter(design == design_name)
+  if (all(c("n_act", "ibb_act") %in% names(our_c))) {
+    # Put our numbers on the exported files' basis: per PA, with IBB counted in BB%.
+    message("\nComponents converted to a per-PA basis (BB% includes IBB), using n_act and ibb_act.")
+    r <- our_c$n_act / our_c$PA_act
+    our_c <- our_c %>% mutate(k_pct = k_pct * r, k_act = k_act * r,
+                              bb_pct = bb_pct * n_act / PA_act,
+                              bb_act = (bb_act * n_act + ibb_act) / PA_act,
+                              hr_per600 = hr_per600 * r, hr600_act = hr600_act * r)
+    # The model projects BB excluding IBB. Add each hitter's own actual IBB rate to every
+    # method equally by adding it to the model here (the same shift is applied to the
+    # actual), so the comparison isolates unintentional walks, not who was walked on purpose.
+    our_c <- our_c %>% mutate(bb_pct = bb_pct + ibb_act / PA_act)
+  } else {
+    message("\nNo n_act/ibb_act in the backtest output: component rates are on slightly different ",
+            "denominators (per n vs per PA, BB without IBB). Rerun the Backtest for the exact comparison.")
+  }
+  our_c <- our_c %>%
     transmute(fg_id, target, PA_act, model_k = k_pct, model_bb = bb_pct, model_hr600 = hr_per600,
               act_k = k_act, act_bb = bb_act, act_hr600 = hr600_act)
   comp_rows <- map_dfr(c("k", "bb", "hr600"), function(cc) {

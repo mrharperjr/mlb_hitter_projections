@@ -43,7 +43,7 @@ run_one_origin <- function(dat, origin, first_target = 2016, min_eval_pa = 200,
 
   actual <- d %>%
     filter(season == origin + 1, PA >= min_eval_pa, !is.na(wRC_plus)) %>%
-    transmute(fg_id, PA_act = PA, n_act = n, wrc_act = wRC_plus, pf_act = pf,
+    transmute(fg_id, PA_act = PA, n_act = n, ibb_act = coalesce(IBB, 0), wrc_act = wRC_plus, pf_act = pf,
               # actual components, on the same denominators as the projections
               k_act = SO / n, bb_act = ubb / n, hr600_act = 600 * HR / n,
               babip_act = yhit / n_hit)
@@ -73,7 +73,7 @@ run_one_origin <- function(dat, origin, first_target = 2016, min_eval_pa = 200,
 
   proj$summary %>%
     mutate(origin = origin, target = origin + 1, design = design_tag(),
-           PA_act = nd$PA_act, n_act = nd$n_act, wrc_act = nd$wrc_act, crps = crps,
+           PA_act = nd$PA_act, n_act = nd$n_act, ibb_act = nd$ibb_act, wrc_act = nd$wrc_act, crps = crps,
            k_act = nd$k_act, bb_act = nd$bb_act,
            hr600_act = nd$hr600_act, babip_act = nd$babip_act) %>%
     left_join(marcel, by = "fg_id") %>%
