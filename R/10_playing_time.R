@@ -105,7 +105,7 @@ run_pt_origin <- function(dat, origin, ndraws = 1000, fit_args = list(), fit_dir
                                    allow_new_levels = TRUE, sample_new_levels = "gaussian")
   if (PT_FAMILY != "lognormal") draws <- draws * PT_MAX     # back to plate appearances
   q <- function(p) apply(draws, 2, quantile, probs = p, names = FALSE)
-  test %>%
+  out <- test %>%
     mutate(origin = origin, target = origin + 1,
            pa_mean = colMeans(draws), pa_med = q(0.5),
            lo50 = q(0.25), hi50 = q(0.75), lo80 = q(0.1), hi80 = q(0.9),
@@ -113,6 +113,8 @@ run_pt_origin <- function(dat, origin, ndraws = 1000, fit_args = list(), fit_dir
            p_ge200 = colMeans(draws >= 200), p_ge400 = colMeans(draws >= 400),
            p_zero = colMeans(draws == 0)) %>%
     select(-season_f)
+  attr(out, "draws") <- draws      # draws x hitters (same row order), for the WAR step
+  out
 }
 
 score_pt <- function(res, by_target = TRUE, min_prior_pa = 0) {
