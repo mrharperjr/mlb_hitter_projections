@@ -215,6 +215,7 @@ if (!is.null(ext_c) && nrow(ext_c) > 0) {
   our_c <- our_c %>%
     transmute(fg_id, target, PA_act, model_k = k_pct, model_bb = bb_pct, model_hr600 = hr_per600,
               act_k = k_act, act_bb = bb_act, act_hr600 = hr600_act)
+  comp_players <- list()
   comp_rows <- map_dfr(c("k", "bb", "hr600"), function(cc) {
     w <- ext_c %>% filter(!is.na(.data[[cc]])) %>%
       select(fg_id, target, system, value = all_of(cc)) %>%
@@ -225,6 +226,8 @@ if (!is.null(ext_c) && nrow(ext_c) > 0) {
       inner_join(w, by = c("fg_id", "target")) %>%
       filter(if_all(all_of(sys), ~ !is.na(.x)), PA_act >= 200)
     d$model <- d[[paste0("model_", cc)]]; d$actual <- d[[paste0("act_", cc)]]
+    comp_players[[cc]] <<- d %>% transmute(component = cc, fg_id, target, PA_act, actual, model = model,
+                                           across(all_of(sys)))
     if (length(sys) > 1) d$systems_mean <- rowMeans(d[, sys])
     d$blend_all <- rowMeans(d[, c("model", sys)])
     meths <- c("model", sys, if (length(sys) > 1) "systems_mean", "blend_all")
@@ -240,5 +243,8 @@ if (!is.null(ext_c) && nrow(ext_c) > 0) {
     comp_rows <- comp_rows %>% mutate(across(c(rmse, bias), ~ signif(.x, 4)), cor = round(cor, 3))
     print(comp_rows, n = Inf)
     write_csv(comp_rows, "output/projection_comparison_components.csv")
+    ages <- all_ours %>% filter(design == design_name) %>% distinct(fg_id, target, age)
+    write_csv(bind_rows(comp_players) %>% left_join(ages, by = c("fg_id", "target")),
+              "output/projection_comparison_players.csv")   # one row per hitter-season-component
   }
 }
