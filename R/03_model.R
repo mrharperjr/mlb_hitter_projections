@@ -86,7 +86,9 @@ fit_tag <- function(opts = model_opts()) {
          if (opts$player_re) "pl" else "nopl",
          if (opts$bb) "_bb" else "",
          if (!opts$features %in% c("", "all")) paste0("_", feature_tag(opts$features)) else "",
-         if (!isTRUE(all.equal(opts$feature_sd, 0.5))) paste0("_fp", round(100 * opts$feature_sd)) else "")
+         if (!isTRUE(all.equal(opts$feature_sd, 0.5))) paste0("_fp", round(100 * opts$feature_sd)) else "",
+         if (!identical(as.numeric(LAG_WEIGHTS), as.numeric(LAG_WEIGHTS_DEFAULT)))
+           paste0("_lw", paste(round(100 * LAG_WEIGHTS), collapse = "-")) else "")
 }
 
 # Identifies the projection design (fit + projection-time choices)

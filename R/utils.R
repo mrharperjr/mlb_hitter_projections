@@ -25,7 +25,12 @@ CONT_STATS <- c("ev", "sprint")
 ALL_STATS  <- c(PROP_STATS, CONT_STATS)
 
 # Weights for seasons t-1, t-2, t-3 when building lagged features
-LAG_WEIGHTS <- c(1.0, 0.8, 0.6)
+# (Env LAG_WEIGHTS="1,0.9,0.8,0.7" tests a longer history; any length works.)
+LAG_WEIGHTS_DEFAULT <- c(1.0, 0.8, 0.6)
+LAG_WEIGHTS <- {
+  lw <- suppressWarnings(as.numeric(strsplit(Sys.getenv("LAG_WEIGHTS", ""), ",")[[1]]))
+  if (length(lw) >= 1 && all(is.finite(lw)) && all(lw > 0)) lw else LAG_WEIGHTS_DEFAULT
+}
 
 # brms response names (brms strips underscores, so keep them simple)
 RESPS <- c(hbp = "yhbp", k = "yk", bb = "ybb", hr = "yhr",
