@@ -87,6 +87,7 @@ standardize_fg <- function(raw) {
     SF  = to_num(gopt("SF")),  SH = to_num(gopt("SH")),
     X1B = to_num(g("1B", "X1B")), X2B = to_num(g("2B", "X2B")),
     X3B = to_num(g("3B", "X3B")), HR  = to_num(g("HR")),
+    SB  = to_num(gopt("SB")),  CS = to_num(gopt("CS")), BsR = to_num(gopt("BsR")),
     wOBA     = to_num(g("wOBA")),
     wRC      = to_num(g("wRC")),
     wRC_plus = to_num(g("wRC_plus", "wRC+")),

@@ -86,9 +86,13 @@ load_all_data <- function(seasons = 2015:2026, cache_dir = "data", refresh = FAL
   fg <- map_dfr(seasons, function(yr) {
     path <- file.path(cache_dir, sprintf("fg_%d.rds", yr))
     # A cached season with exactly 200 rows is a truncated pull from before paging: redo it
-    if (!refresh && file.exists(path) && nrow(readRDS(path)) == 200L) {
-      message("  FanGraphs ", yr, ": cached file has exactly 200 rows (truncated); re-pulling")
-      file.remove(path)
+    if (!refresh && file.exists(path)) {
+      old <- readRDS(path)
+      # Re-pull a truncated file (exactly 200 rows) or one from before BsR/SB/CS were kept
+      if (nrow(old) == 200L || !all(c("BsR", "SB", "CS") %in% names(old))) {
+        message("  FanGraphs ", yr, ": cached file is truncated or lacks BsR/SB/CS; re-pulling")
+        file.remove(path)
+      }
     }
     cached(path, function() { Sys.sleep(1); get_fg_season(yr) })
   })
