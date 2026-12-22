@@ -88,9 +88,9 @@ load_all_data <- function(seasons = 2015:2026, cache_dir = "data", refresh = FAL
     # A cached season with exactly 200 rows is a truncated pull from before paging: redo it
     if (!refresh && file.exists(path)) {
       old <- readRDS(path)
-      # Re-pull a truncated file (exactly 200 rows) or one from before BaseRunning/SB/CS were kept
-      if (nrow(old) == 200L || !all(c("BaseRunning", "SB", "CS") %in% names(old))) {
-        message("  FanGraphs ", yr, ": cached file is truncated or lacks BaseRunning/SB/CS; re-pulling")
+      # Re-pull a truncated file (exactly 200 rows) or one from before BsR/SB/CS were kept
+      if (nrow(old) == 200L || !all(c("BsR", "SB", "CS") %in% names(old))) {
+        message("  FanGraphs ", yr, ": cached file is truncated or lacks BsR/SB/CS; re-pulling")
         file.remove(path)
       }
     }
