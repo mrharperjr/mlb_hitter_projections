@@ -18,11 +18,11 @@ BSR_PLAYER_RE <- tolower(Sys.getenv("BSR_PLAYER_RE", "true")) == "true"
 BSR_FEATS <- c("z_bsr1", "z_bsr", "z_sbatt", "z_sbpct", "z_sprint", "sprint_na", "z_xbh", "z_tr", "z_lpa")
 
 bsr_prep <- function(d) {
-  if (!all(c("BsR", "SB", "CS") %in% names(d)) || all(is.na(d$BsR)))
-    stop("No BsR/SB/CS in the data: delete data/fg_*.rds and re-pull (load_all_data does this automatically).",
+  if (!all(c("BaseRunning", "SB", "CS") %in% names(d)) || all(is.na(d$BaseRunning)))
+    stop("No BaseRunning/SB/CS in the data: delete data/fg_*.rds and re-pull (load_all_data does this automatically).",
          call. = FALSE)
   d %>% filter(!is.na(PA), PA > 0) %>%
-    transmute(fg_id, name, mlbam_id, season, age, PA, bsr = BsR, sb = coalesce(SB, 0), cs = coalesce(CS, 0),
+    transmute(fg_id, name, mlbam_id, season, age, PA, bsr = BaseRunning, sb = coalesce(SB, 0), cs = coalesce(CS, 0),
               x2b = coalesce(X2B, 0), x3b = coalesce(X3B, 0), sprint)
 }
 
@@ -75,14 +75,14 @@ bsr_apply <- function(f, sc) {
 
 bsr_training <- function(d, origin, pri, first_target = 2016, min_pa = 50) {
   d_hist <- d %>% filter(season <= origin)
-  tg <- d_hist %>% filter(season >= first_target, PA >= min_pa, !is.na(BsR)) %>%
-    transmute(fg_id, target_season = season, PA_t = PA, bsr_t = BsR)
+  tg <- d_hist %>% filter(season >= first_target, PA >= min_pa, !is.na(BaseRunning)) %>%
+    transmute(fg_id, target_season = season, PA_t = PA, bsr_t = BaseRunning)
   f  <- bsr_features(d_hist, tg %>% select(fg_id, target_season), pri)
   sc <- bsr_scaler(f)
   tr <- bsr_apply(f, sc) %>% inner_join(tg, by = c("fg_id", "target_season")) %>%
     mutate(y600 = 600 * bsr_t / PA_t, se_obs = BSR_SE0 * sqrt(600 / PA_t),
            season_f = factor(target_season))
-  message(sprintf("BsR training rows: %d player-seasons, %d players; league sd of true talent about %.1f runs/600",
+  message(sprintf("BaseRunning training rows: %d player-seasons, %d players; league sd of true talent about %.1f runs/600",
                   nrow(tr), n_distinct(tr$fg_id), pri$tau_bsr))
   list(data = tr, scaler = sc)
 }
@@ -120,8 +120,8 @@ run_bsr_origin <- function(dat, origin, ndraws = 1000, fit_args = list(), fit_di
 
   d_hist <- d %>% filter(season <= origin)
   tg <- d_hist %>% filter(season == origin, PA >= 50) %>% transmute(fg_id, target_season = origin + 1L)
-  actual <- d %>% filter(season == origin + 1) %>% transmute(fg_id, PA_act = PA, bsr_act = BsR)
-  last <- d_hist %>% filter(season == origin) %>% transmute(fg_id, bsr_last600 = 600 * BsR / PA)
+  actual <- d %>% filter(season == origin + 1) %>% transmute(fg_id, PA_act = PA, bsr_act = BaseRunning)
+  last <- d_hist %>% filter(season == origin) %>% transmute(fg_id, bsr_last600 = 600 * BaseRunning / PA)
   nd <- bsr_features(d_hist, tg, pri) %>% bsr_apply(tr$scaler) %>%
     left_join(actual, by = "fg_id") %>% left_join(last, by = "fg_id") %>%
     mutate(PA_act = coalesce(PA_act, 0), season_f = "NEW_SEASON",
