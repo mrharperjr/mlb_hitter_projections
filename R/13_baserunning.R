@@ -116,6 +116,7 @@ run_bsr_origin <- function(dat, origin, ndraws = 1000, fit_args = list(), fit_di
         file = file.path(fit_dir, paste0("bsr_fit_", if (BSR_PLAYER_RE) "pl_" else "nopl_", origin))), fit_args))
   message("Fixed effects (standardized features; runs per 600 PA per 1 sd):")
   fe <- as.data.frame(brms::fixef(fit)); print(round(fe, 3))
+  dir.create("output", showWarnings = FALSE)
   write_csv(tibble::rownames_to_column(fe, "term"), sprintf("output/bsr_coef_%d.csv", origin))
 
   d_hist <- d %>% filter(season <= origin)
